@@ -254,7 +254,7 @@ parts.append(("Neck", prim(Vnk, Fnk, uvnk, nnk, Jnk, Wnk, 0, np.zeros((M, len(Vn
 
 # 9. тело (скульпт) — материалы: BodySkin(3), Shirt(7), Pants(8), Shoes(9)
 import gen_body2 as gb
-body = gb.build_body(params=BODY_PARAMS, step=1.0)
+body = gb.build_body(params=BODY_PARAMS, step=0.7)
 Vb, Fb, Fmb = body["V"].astype(np.float64), body["F"].astype(np.int64), body["Fmat"].astype(np.int64)
 body_prims = []
 MAT_MAP = {gb.MAT_SKIN: 3, gb.MAT_SHIRT: 7, gb.MAT_PANTS: 8, gb.MAT_SHOES: 9}
