@@ -44,6 +44,7 @@ python facelive_app.py           # профиль из FACE_DATA_DIR
 # 3. Аватар в сборке (полость рта, шея, тело) → GLB
 $env:FACE_DATA_DIR = "D:\face-scan\profiles\<профиль>"
 python build_avatar.py           # → avatar_rigged.glb, avatar_animated.glb
+python verify_glb.py --animated avatar_out\avatar_animated.glb --rigged avatar_out\avatar_rigged.glb
 
 # 4. Экспорт в Blender (.blend) и Unity (.fbx)
 python export_blender.py -- avatar_out\avatar_rigged.glb avatar_out
