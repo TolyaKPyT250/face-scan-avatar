@@ -123,17 +123,17 @@ def build_body(params=None, step=0.7, bounds=None):
             dc = _sd_rcone(q, b, c, r_el * 1.05, r_wr)
             dd = np.minimum(da, dc)
             # кисть: сплюснутый эллипсоид
-            hand = np.array([c[0] * 1.03, c[1] - 8.8, c[2] + 0.3])
-            dh = _sd_ell(q, hand, np.array([2.6 + 0.5 * fat, 8.0, 4.3 + 0.4 * fat]))
+            hand = np.array([c[0] * 1.03, c[1] - 6.5, c[2] + 0.3])
+            dh = _sd_ell(q, hand, np.array([2.7 + 0.5 * fat, 5.8, 2.4 + 0.4 * fat]))
             dd = _smin(dd, dh, 1.8)
 
             # Пальцы: четыре слегка разведённых фаланговых объёма и отдельный большой палец.
             # Они начинаются внутри ладони, чтобы marching cubes дал единую поверхность.
-            finger_specs = ((-1.65, 10.0), (-0.55, 10.8), (0.55, 10.0), (1.65, 8.6))
+            finger_specs = ((-1.65, 7.6), (-0.55, 8.4), (0.55, 7.8), (1.65, 6.8))
             for offset, length in finger_specs:
                 spread = s * offset
-                start = np.array([hand[0] + spread * 1.10, hand[1] - 4.0, hand[2] + 0.15])
-                end = np.array([hand[0] + spread * 1.30, hand[1] - 4.0 - length,
+                start = np.array([hand[0] + spread * 1.10, hand[1] - 3.0, hand[2] + 0.15])
+                end = np.array([hand[0] + spread * 1.30, hand[1] - 3.0 - length,
                                 hand[2] + 0.30])
                 # Более тонкие пальцы с небольшим зазором между ними.
                 finger = _sd_rcone(q, start, end, 0.48, 0.30)
