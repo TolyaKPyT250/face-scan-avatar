@@ -30,13 +30,14 @@ def bone_specs(params=None):
     ]
 
     for side, label in ((1.0, "Left"), (-1.0, "Right")):
-        sh = side * shoulder
-        upper = side * (shoulder + 1.5 * arm_r)
+        clavicle = side * 3.5
+        shoulder_joint = side * shoulder
         elbow = side * (shoulder + 3.0 * arm_r)
         wrist = side * (shoulder + 4.8 * arm_r)
         bones.extend([
-            (f"{label}Shoulder", "Chest", (sh, -19.0, 0.0)),
-            (f"{label}UpperArm", f"{label}Shoulder", (upper, -32.25, 0.5)),
+            # Shoulder is the clavicle; UpperArm begins at the actual shoulder joint.
+            (f"{label}Shoulder", "Chest", (clavicle, -12.5, -0.5)),
+            (f"{label}UpperArm", f"{label}Shoulder", (shoulder_joint, -19.0, 0.0)),
             (f"{label}LowerArm", f"{label}UpperArm", (elbow, -45.5, 1.0)),
             (f"{label}Hand", f"{label}LowerArm", (wrist, -67.0, 2.6)),
         ])
