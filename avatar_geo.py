@@ -275,31 +275,87 @@ def build_tongue(cx=0.0, cy=-4.98, cz=3.95, rx=1.55, ry=0.55, rz=1.6):
 
 
 # ------------------------------------------------------------------ волосы
-def build_hair(cx=0.0, cy=1.0, cz=-2.6, rx=8.7, ry=9.3, rz=8.6,
-               y_front=7.2, y_side=1.6, y_back=-5.4, n_az=44, n_phi=14):
-    """Купол волос: спереди линия роста (y_front), с боков y_side, сзади до шеи y_back."""
-    def y_bottom(th):
-        c = np.cos(th)
-        if c >= 0:
-            return y_side + (y_front - y_side) * c
-        return y_side + (y_back - y_side) * (-c)
+def hairline_y(theta):
+    """Гладкая периодическая линия роста волос: перед, виски, бакенбарды, затылок."""
+    anchors = np.array([
+        [0.0, 6.0],
+        [np.pi / 3.0, 4.0],
+        [np.pi / 2.0, 0.8],
+        [2.0 * np.pi / 3.0, -2.5],
+        [np.pi, -6.0],
+        [4.0 * np.pi / 3.0, -2.5],
+        [3.0 * np.pi / 2.0, 0.8],
+        [5.0 * np.pi / 3.0, 4.0],
+        [2.0 * np.pi, 6.0],
+    ], dtype=np.float64)
+    t = np.mod(np.asarray(theta, dtype=np.float64), 2.0 * np.pi)
+    flat = t.reshape(-1)
+    out = np.empty_like(flat)
+    ax = anchors[:, 0]
+    ay = anchors[:, 1]
+    for k, value in enumerate(flat):
+        i = int(np.searchsorted(ax, value, side="right") - 1)
+        i = max(0, min(i, len(ax) - 2))
+        t0, t1 = ax[i], ax[i + 1]
+        u = (value - t0) / max(t1 - t0, 1e-12)
+        p0 = ay[max(i - 1, 0)]
+        p1 = ay[i]
+        p2 = ay[i + 1]
+        p3 = ay[min(i + 2, len(ay) - 1)]
+        out[k] = 0.5 * (
+            2.0 * p1
+            + (-p0 + p2) * u
+            + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * u * u
+            + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * u * u * u
+        )
+    result = out.reshape(t.shape)
+    return float(result) if result.ndim == 0 else result
+
+
+def build_hair(cx=0.0, cy=0.9, cz=-2.6, rx=8.15, ry=8.4, rz=8.0,
+               y_front=6.0, y_side=0.8, y_back=-6.0, n_az=40, n_phi=8,
+               thickness=0.5, strand_count=12):
+    """Low-poly hair cap with a smooth hairline, visible rim thickness and angular locks."""
+    # Keep optional legacy controls while using a continuous periodic spline.
+    if (y_front, y_side, y_back) != (6.0, 0.8, -6.0):
+        # Blend the caller's controls into the spline's three principal anchors.
+        delta_front = float(y_front) - 6.0
+        delta_side = float(y_side) - 0.8
+        delta_back = float(y_back) + 6.0
+
+        def y_bottom(th):
+            base = hairline_y(th)
+            c = np.cos(th)
+            return base + delta_side * np.abs(np.sin(th)) ** 4 + delta_front * np.maximum(c, 0.0) ** 4 + delta_back * np.maximum(-c, 0.0) ** 4
+    else:
+        y_bottom = hairline_y
 
     verts = [np.array([cx, cy + ry, cz], np.float64)]
+    boundary = []
     phis = []
     for j in range(n_az):
         th = 2.0 * np.pi * j / n_az
-        yb = y_bottom(th)
-        pm = np.arccos(np.clip((yb - cy) / ry, -1.0, 1.0))
-        phis.append(pm)
-    phis = np.array(phis)
+        yb = float(y_bottom(th))
+        phi_max = np.arccos(np.clip((yb - cy) / ry, -1.0, 1.0))
+        phis.append(phi_max)
+    phis = np.asarray(phis, dtype=np.float64)
+
     for i in range(1, n_phi + 1):
         t = i / n_phi
         for j in range(n_az):
             th = 2.0 * np.pi * j / n_az
             phi = phis[j] * t
-            s, c = np.sin(phi), np.cos(phi)
-            verts.append([cx + rx * s * np.sin(th), cy + ry * c, cz + rz * s * np.cos(th)])
-    V = np.array(verts, np.float64)
+            sn, cs = np.sin(phi), np.cos(phi)
+            point = np.array([
+                cx + rx * sn * np.sin(th),
+                cy + ry * cs,
+                cz + rz * sn * np.cos(th),
+            ], dtype=np.float64)
+            verts.append(point)
+            if i == n_phi:
+                boundary.append(point)
+
+    V = np.asarray(verts, dtype=np.float64)
     F = []
     for j in range(n_az):
         j2 = (j + 1) % n_az
@@ -310,6 +366,68 @@ def build_hair(cx=0.0, cy=1.0, cz=-2.6, rx=8.7, ry=9.3, rz=8.6,
             j2 = (j + 1) % n_az
             F.append([base + j, nxt + j2, nxt + j])
             F.append([base + j, base + j2, nxt + j2])
-    F = np.array(F, np.int64)
-    F = orient_faces_outward(V, F, (cx, cy, cz))
-    return V, F
+    F = orient_faces_outward(V, np.asarray(F, np.int64), (cx, cy, cz))
+
+    # Inner edge ring makes the cap visibly thick without adding a dense inner shell.
+    inner_start = len(V)
+    inner = []
+    for point in boundary:
+        normal = np.array([
+            (point[0] - cx) / max(rx * rx, 1e-9),
+            (point[1] - cy) / max(ry * ry, 1e-9),
+            (point[2] - cz) / max(rz * rz, 1e-9),
+        ])
+        normal /= max(float(np.linalg.norm(normal)), 1e-9)
+        inner.append(point - normal * float(thickness))
+    V = np.vstack([V, np.asarray(inner, dtype=np.float64)])
+    for j in range(n_az):
+        j2 = (j + 1) % n_az
+        outer_a = 1 + (n_phi - 1) * n_az + j
+        outer_b = 1 + (n_phi - 1) * n_az + j2
+        inner_a = inner_start + j
+        inner_b = inner_start + j2
+        F = np.vstack([F, [outer_a, inner_a, outer_b], [outer_b, inner_a, inner_b]])
+
+    # Angular forehead locks. Each is a small tapered wedge (front/back + side walls).
+    strand_vertices = []
+    strand_faces = []
+    count = max(0, int(strand_count))
+    for k in range(count):
+        u = (k + 0.5) / max(count, 1)
+        x0 = (u * 2.0 - 1.0) * min(5.5, rx * 0.72)
+        th = np.arcsin(np.clip(x0 / rx, -0.95, 0.95))
+        y0 = float(y_bottom(th)) - 0.08
+        phi0 = np.arccos(np.clip((y0 - cy) / ry, -1.0, 1.0))
+        z0 = cz + rz * np.sin(phi0) * np.cos(th)
+        width = 0.55 + 0.25 * (0.5 + 0.5 * np.cos(k * 1.7))
+        drift = 0.18 * np.sin(k * 2.13)
+        length = 1.0 + 0.65 * (0.5 + 0.5 * np.cos(k * 1.31))
+        y1 = max(3.9, y0 - length)
+        z1 = z0 + 0.75
+        # A low-poly wedge has a slightly raised center ridge and a dark back face.
+        points = [
+            [cx + x0 - width, y0, z0 + 0.12],
+            [cx + x0 + width, y0, z0 + 0.12],
+            [cx + x0 + drift + 0.10, y1, z1],
+            [cx + x0 + drift - 0.10, y1, z1],
+            [cx + x0 - width, y0, z0 - 0.22],
+            [cx + x0 + width, y0, z0 - 0.22],
+            [cx + x0 + drift + 0.10, y1, z1 - 0.28],
+            [cx + x0 + drift - 0.10, y1, z1 - 0.28],
+        ]
+        base = len(V) + len(strand_vertices)
+        strand_vertices.extend(points)
+        strand_faces.extend([
+            [base + 0, base + 1, base + 2], [base + 0, base + 2, base + 3],
+            [base + 5, base + 4, base + 7], [base + 5, base + 7, base + 6],
+            [base + 0, base + 4, base + 5], [base + 0, base + 5, base + 1],
+            [base + 1, base + 5, base + 6], [base + 1, base + 6, base + 2],
+            [base + 2, base + 6, base + 7], [base + 2, base + 7, base + 3],
+            [base + 3, base + 7, base + 4], [base + 3, base + 4, base + 0],
+        ])
+
+    if strand_vertices:
+        V = np.vstack([V, np.asarray(strand_vertices, dtype=np.float64)])
+        F = np.vstack([F, np.asarray(strand_faces, dtype=np.int64)])
+
+    return V, np.asarray(F, dtype=np.int64)
