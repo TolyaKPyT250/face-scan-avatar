@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Проверка собранных GLB: парсинг, структурные проверки, рендер базового состояния,
 морф-целей и кадра анимации (включая поворот глазных яблок из клипа)."""
-import os, json, struct, sys
+import os, json, struct, sys, argparse
 import numpy as np
 import cv2
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -162,9 +162,16 @@ def uv_combo(js, binbuf, wf, we, he, hf):
     return np.vstack(out)
 
 if __name__ == "__main__":
-    path = os.path.join(ROOT, "face_head_animated.glb")
+    parser = argparse.ArgumentParser(description="Проверка анимированного и rigged GLB")
+    parser.add_argument("--animated", default=os.path.join(ROOT, "face_head_animated.glb"),
+                        help="путь к GLB с анимацией")
+    parser.add_argument("--rigged", default=os.path.join(ROOT, "face_head_rigged.glb"),
+                        help="путь к GLB без анимации")
+    args = parser.parse_args()
+    path = os.path.abspath(args.animated)
+    rigged_path = os.path.abspath(args.rigged)
     js, binbuf = check(path)
-    js2, binbuf2 = check(os.path.join(ROOT, "face_head_rigged.glb"))
+    js2, binbuf2 = check(rigged_path)
     assert "animations" not in js2
     print("rigged.glb has no animation — OK")
 
