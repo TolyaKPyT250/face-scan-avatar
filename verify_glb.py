@@ -239,7 +239,7 @@ if __name__ == "__main__":
     # Находим каналы вращения глаз по именам костей, а не по индексам сэмплеров:
     # в разных экспортёрах порядок каналов jaw/eyes может отличаться.
     node_names = [str(n.get("name", "")).lower().replace("_", "") for n in js["nodes"]]
-    left_eye_nodes = {i for i, n in enumerate(node_names) if n in ("lefteye", "eyleft")}
+    left_eye_nodes = {i for i, n in enumerate(node_names) if n in ("lefteye", "eyeleft")}
     right_eye_nodes = {i for i, n in enumerate(node_names) if n in ("righteye", "eyeright")}
     eye_samplers = {}
     for channel in anim.get("channels", []):
