@@ -126,6 +126,23 @@ def build_body(params=None, step=0.7, bounds=None):
             hand = np.array([c[0] * 1.03, c[1] - 8.8, c[2] + 0.3])
             dh = _sd_ell(q, hand, np.array([2.6 + 0.5 * fat, 8.0, 4.3 + 0.4 * fat]))
             dd = _smin(dd, dh, 1.8)
+
+            # Пальцы: четыре слегка разведённых фаланговых объёма и отдельный большой палец.
+            # Они начинаются внутри ладони, чтобы marching cubes дал единую поверхность.
+            for fi, offset in enumerate((-1.5, -0.5, 0.5, 1.5)):
+                spread = s * offset
+                start = np.array([hand[0] + spread * 0.82, hand[1] - 4.0, hand[2] + 0.15])
+                length = 7.4 + (1.0 if fi in (1, 2) else 0.0)
+                end = np.array([hand[0] + spread * 1.02, hand[1] - 4.0 - length,
+                                hand[2] + 0.30])
+                finger = _sd_rcone(q, start, end, 0.88, 0.60)
+                dd = _smin(dd, finger, 0.42)
+
+            thumb_a = np.array([hand[0] + s * 1.8, hand[1] - 1.5, hand[2] + 0.1])
+            thumb_b = np.array([hand[0] + s * 4.0, hand[1] - 5.0, hand[2] + 0.55])
+            thumb = _sd_rcone(q, thumb_a, thumb_b, 1.05, 0.72)
+            dd = _smin(dd, thumb, 0.48)
+
             d = dd if d is None else np.minimum(d, dd)
         return d
 
