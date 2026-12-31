@@ -236,14 +236,44 @@ if __name__ == "__main__":
         [(names[i], round(float(W[k, i]), 2)) for i in np.argsort(-W[k])[:5]]))
     wd = {names[i]: float(W[k, i]) for i in range(len(names)) if W[k, i] > 0.01}
     im1 = shot(wd, yaw=0, pitch=0, title="anim t=%.2f s (frame %d)" % (t[k], k))
-    # кадр с максимальным поворотом глаз
-    dev = 1 - np.abs(ql[:, 3]) + 1 - np.abs(qr[:, 3])
-    ke = int(np.argmax(dev))
-    im2 = shot(None, yaw=0, pitch=0, eye_rot={1: ql[ke], 2: qr[ke]}, title="eye rotation k=%d (t=%.2f s)" % (ke, t[ke]))
-    print("eye rot frame k=%d t=%.2f s dev=%.3f qL=%s qR=%s" % (ke, t[ke], dev[ke], np.round(ql[ke], 2), np.round(qr[ke], 2)))
+    # Находим каналы вращения глаз по именам костей, а не по индексам сэмплеров:
+    # в разных экспортёрах порядок каналов jaw/eyes может отличаться.
+    node_names = [str(n.get("name", "")).lower().replace("_", "") for n in js["nodes"]]
+    left_eye_nodes = {i for i, n in enumerate(node_names) if n in ("lefteye", "eyleft")}
+    right_eye_nodes = {i for i, n in enumerate(node_names) if n in ("righteye", "eyeright")}
+    eye_samplers = {}
+    for channel in anim.get("channels", []):
+        target = channel.get("target", {})
+        if target.get("path") != "rotation":
+            continue
+        node_id = int(target.get("node", -1))
+        if node_id in left_eye_nodes:
+            eye_samplers["left"] = anim["samplers"][int(channel["sampler"])]
+        elif node_id in right_eye_nodes:
+            eye_samplers["right"] = anim["samplers"][int(channel["sampler"])]
+
+    im2 = None
+    if "left" in eye_samplers and "right" in eye_samplers:
+        s_l, s_r = eye_samplers["left"], eye_samplers["right"]
+        eye_times = acc(js, binbuf, s_l["input"])
+        ql = acc(js, binbuf, s_l["output"])
+        qr = acc(js, binbuf, s_r["output"])
+        n_eye = min(len(eye_times), len(ql), len(qr))
+        dev = 1 - np.abs(ql[:n_eye, 3]) + 1 - np.abs(qr[:n_eye, 3])
+        ke = int(np.argmax(dev))
+        im2 = shot(None, yaw=0, pitch=0, eye_rot={1: ql[ke], 2: qr[ke]},
+                   title="eye rotation k=%d (t=%.2f s)" % (ke, eye_times[ke]))
+        print("eye rot frame k=%d t=%.2f s dev=%.3f qL=%s qR=%s" % (
+            ke, eye_times[ke], dev[ke], np.round(ql[ke], 2), np.round(qr[ke], 2)))
+    else:
+        print("eye rotation channels not found — eye animation preview skipped")
+
     # ещё пара кадров из середины
     ks = [int(len(t) * 0.25), int(len(t) * 0.5), int(len(t) * 0.75)]
-    ims = [im1, im2] + [shot({names[i]: float(W[kk, i]) for i in range(len(names)) if W[kk, i] > 0.01}, title="t=%.2f s" % t[kk]) for kk in ks]
+    ims = [im1] + ([im2] if im2 is not None else []) + [
+        shot({names[i]: float(W[kk, i]) for i in range(len(names)) if W[kk, i] > 0.01},
+             title="t=%.2f s" % t[kk]) for kk in ks
+    ]
     cv2.imencode(".jpg", np.hstack(ims), [cv2.IMWRITE_JPEG_QUALITY, 92])[1].tofile(os.path.join(ROOT, "preview_animation.jpg"))
     print("wrote preview_animation.jpg")
     print("VERIFY OK")
