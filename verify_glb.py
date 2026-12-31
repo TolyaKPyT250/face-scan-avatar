@@ -65,6 +65,14 @@ def check(path):
     ind = acc(js, binbuf, prim["indices"]).reshape(-1, 3)
     assert ind.max() < len(P)
 
+    # Контракт полного персонажа: face scan/morphs remain unchanged.
+    if len(js.get("meshes", [])) > 1 and js["meshes"][1].get("name") == "BodyMesh":
+        assert len(js["skins"][0]["joints"]) == 54, "expected 54 humanoid + face joints"
+        assert len(m["extras"]["targetNames"]) == 44, "face morph target contract changed"
+        assert len(P) == 1790, "FaceSkin vertex count changed"
+        assert len(ind) == 3416, "FaceSkin triangle count changed"
+        print("  avatar contract OK: 54 joints, 44 morphs, FaceSkin 1790 verts / 3416 tris")
+
     # Проверяем JOINTS/WEIGHTS на всех примитивах, включая новое тело и пальцы.
     joint_count = len(js["skins"][0]["joints"])
     for mesh_i, mesh in enumerate(js["meshes"]):
