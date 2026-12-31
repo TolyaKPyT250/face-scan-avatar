@@ -5,6 +5,8 @@
 import numpy as np
 from skimage.measure import marching_cubes
 
+import character_spec as cs
+
 MAT_SKIN, MAT_SHIRT, MAT_PANTS, MAT_SHOES = 0, 1, 2, 3
 MAT_NAMES = ["BodySkin", "Shirt", "Pants", "Shoes"]
 MAT_COLORS = [(0.80, 0.62, 0.52), (0.43, 0.44, 0.46), (0.055, 0.055, 0.065), (0.045, 0.045, 0.05)]
@@ -68,6 +70,84 @@ def _seg_dist(p, a, b):
     return np.linalg.norm(p - proj, axis=1)
 
 
+def _clip_polygon_y(poly, threshold, keep_above):
+    """Clip an ordered polygon by a horizontal Y plane."""
+    if not poly:
+        return []
+    out = []
+    prev = np.asarray(poly[-1], dtype=np.float64)
+    prev_in = prev[1] >= threshold if keep_above else prev[1] <= threshold
+    for current in poly:
+        current = np.asarray(current, dtype=np.float64)
+        current_in = current[1] >= threshold if keep_above else current[1] <= threshold
+        if current_in != prev_in:
+            denom = current[1] - prev[1]
+            t = 0.0 if abs(denom) < 1e-12 else (threshold - prev[1]) / denom
+            point = prev + t * (current - prev)
+            point[1] = threshold
+            out.append(point)
+        if current_in:
+            out.append(current)
+        prev, prev_in = current, current_in
+    # Remove consecutive duplicates introduced by vertices exactly on the plane.
+    clean = []
+    for point in out:
+        if not clean or np.linalg.norm(point - clean[-1]) > 1e-8:
+            clean.append(point)
+    if len(clean) > 1 and np.linalg.norm(clean[0] - clean[-1]) <= 1e-8:
+        clean.pop()
+    return clean
+
+
+def _split_material_boundaries(vertices, faces, is_arm, sleeve_y, hem_y, shoe_y):
+    """Split triangles at exact analytic clothing planes, removing Marching Cubes saw edges."""
+    out_v = []
+    out_f = []
+    out_m = []
+    vertex_map = {}
+
+    def vertex_id(point):
+        key = tuple(np.round(np.asarray(point, dtype=np.float64), 7))
+        found = vertex_map.get(key)
+        if found is not None:
+            return found
+        idx = len(out_v)
+        vertex_map[key] = idx
+        out_v.append(np.asarray(point, dtype=np.float64))
+        return idx
+
+    def add_polygon(poly, material):
+        if len(poly) < 3:
+            return
+        ids = [vertex_id(p) for p in poly]
+        for k in range(1, len(ids) - 1):
+            tri = (ids[0], ids[k], ids[k + 1])
+            a, b, c = (out_v[i] for i in tri)
+            area2 = np.linalg.norm(np.cross(b - a, c - a))
+            if area2 <= 1e-10:
+                continue
+            out_f.append(tri)
+            out_m.append(int(material))
+
+    for face, arm_face in zip(faces, is_arm):
+        tri = [vertices[int(i)] for i in face]
+        if bool(arm_face):
+            add_polygon(_clip_polygon_y(tri, sleeve_y, True), MAT_SHIRT)
+            add_polygon(_clip_polygon_y(tri, sleeve_y, False), MAT_SKIN)
+            continue
+
+        add_polygon(_clip_polygon_y(tri, hem_y, True), MAT_SHIRT)
+        below_hem = _clip_polygon_y(tri, hem_y, False)
+        add_polygon(_clip_polygon_y(below_hem, shoe_y, True), MAT_PANTS)
+        add_polygon(_clip_polygon_y(below_hem, shoe_y, False), MAT_SHOES)
+
+    return (
+        np.asarray(out_v, dtype=np.float32),
+        np.asarray(out_f, dtype=np.int64),
+        np.asarray(out_m, dtype=np.int32),
+    )
+
+
 def build_body(params=None, step=0.7, bounds=None):
     P = defaults()
     if params:
@@ -78,16 +158,12 @@ def build_body(params=None, step=0.7, bounds=None):
     fat = P["fat"]
     mus = P["muscle"]
 
-    # --- суставы (см)
-    sh_y = -19.0
-    S = dict(
-        sh=np.array([P["shoulder"], sh_y, 0.0]),
-        el=np.array([P["shoulder"] + 3.0 * armk, -45.5, 1.0]),
-        wr=np.array([P["shoulder"] + 4.8 * armk, -67.0, 2.6]),
-        hip=np.array([P["hip_w"] * 0.56, P["hip_y"], 0.0]),
-        kn=np.array([P["hip_w"] * 0.60, P["knee_y"], 0.6]),
-        an=np.array([P["hip_w"] * 0.62, P["ankle_y"], 0.0]),
-    )
+    # Суставы берём из общей спецификации, которую использует и body_rig.py.
+    core = cs.core_joints(P)
+    S = {
+        "sh": core["shoulder"], "el": core["elbow"], "wr": core["wrist"],
+        "hip": core["hip"], "kn": core["knee"], "an": core["ankle"],
+    }
 
     cy = -4.0
 
@@ -122,27 +198,22 @@ def build_body(params=None, step=0.7, bounds=None):
             da = _sd_rcone(q, a, b, r_sh, r_el)
             dc = _sd_rcone(q, b, c, r_el * 1.05, r_wr)
             dd = np.minimum(da, dc)
-            # кисть: сплюснутый эллипсоид
-            hand = np.array([c[0] * 1.03, c[1] - 6.5, c[2] + 0.3])
+            # Кисть остаётся частью SDF до отдельного hand_geo.py в спринте 2.
+            # Положение ладони и всех пальцев берётся из общей спецификации.
+            hand_spec = cs.hand_layout(c, s)
+            hand = hand_spec["palm"]
             dh = _sd_ell(q, hand, np.array([2.7 + 0.5 * fat, 5.8, 2.4 + 0.4 * fat]))
             dd = _smin(dd, dh, 1.8)
 
-            # Пальцы: четыре слегка разведённых фаланговых объёма и отдельный большой палец.
-            # Они начинаются внутри ладони, чтобы marching cubes дал единую поверхность.
-            finger_specs = ((-1.65, 7.6), (-0.55, 8.4), (0.55, 7.8), (1.65, 6.8))
-            for offset, length in finger_specs:
-                spread = s * offset
-                start = np.array([hand[0] + spread * 1.10, hand[1] - 3.0, hand[2] + 0.15])
-                end = np.array([hand[0] + spread * 1.30, hand[1] - 3.0 - length,
-                                hand[2] + 0.30])
-                # Более тонкие пальцы с небольшим зазором между ними.
-                finger = _sd_rcone(q, start, end, 0.48, 0.30)
+            for digit in hand_spec["fingers"]:
+                finger = _sd_rcone(q, digit["base"], digit["tip"], 0.48, 0.30)
                 dd = _smin(dd, finger, 0.24)
 
-            thumb_a = np.array([hand[0] + s * 1.8, hand[1] - 1.5, hand[2] + 0.1])
-            thumb_b = np.array([hand[0] + s * 4.0, hand[1] - 5.0, hand[2] + 0.55])
-            thumb = _sd_rcone(q, thumb_a, thumb_b, 1.05, 0.72)
-            dd = _smin(dd, thumb, 0.48)
+            thumb = hand_spec["thumb"]
+            thumb_a = _sd_rcone(q, thumb["base"], thumb["middle"], 1.00, 0.84)
+            thumb_b = _sd_rcone(q, thumb["middle"], thumb["tip"], 0.84, 0.64)
+            dd = _smin(dd, thumb_a, 0.40)
+            dd = _smin(dd, thumb_b, 0.40)
 
             d = dd if d is None else np.minimum(d, dd)
         return d
@@ -198,21 +269,17 @@ def build_body(params=None, step=0.7, bounds=None):
     if (np.einsum("ij,ij->i", fn, g) < 0).mean() > 0.5:
         faces = faces[:, ::-1]
 
-    # --- материалы по граням
+    # --- материалы: границы строятся по точным горизонтальным сечениям,
+    # а не по центрам случайных треугольников marching cubes.
     cen = verts[faces].mean(1)
     arm_d = arm_terms(cen)
     leg_d = leg_terms(cen)
     torso_d = torso_terms(cen)
-    fm = np.full(len(faces), MAT_SHIRT, np.int32)
-    yc = cen[:, 1]
     is_arm = (arm_d < torso_d) & (arm_d < leg_d)
-    # руки: рукав до sleeve_y, ниже — кожа
-    fm[is_arm & (yc < P["sleeve_y"])] = MAT_SKIN
-    # всё, что ниже низа футболки и не рука — штаны
-    fm[(~is_arm) & (yc < P["hem_y"])] = MAT_PANTS
-    # обувь — всё, что ниже shoe_y
-    fm[yc < P["shoe_y"]] = MAT_SHOES
-    return dict(V=verts.astype(np.float32), F=faces, Fmat=fm, params=P)
+    Vout, Fout, Fmout = _split_material_boundaries(
+        verts, faces, is_arm, P["sleeve_y"], P["hem_y"], P["shoe_y"]
+    )
+    return dict(V=Vout, F=Fout, Fmat=Fmout, params=P)
 
 
 def connected_cleanup(V, F, Fmat, min_area=0.0):
