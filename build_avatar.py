@@ -394,9 +394,9 @@ nodes = [
     {"name": "FaceMesh", "mesh": 0, "skin": 0},
     {"name": "Neck", "translation": [0.0, 0.0, 0.0], "children": [2]},
     {"name": "Head", "translation": rel_m(head_pivot, neck_pivot), "children": [3, 4, 5]},
-    {"name": "jaw", "translation": rel_m(jaw_pivot, head_pivot)},
-    {"name": "eyeLeft", "translation": rel_m(eye_cL, head_pivot)},
-    {"name": "eyeRight", "translation": rel_m(eye_cR, head_pivot)},
+    {"name": "Jaw", "translation": rel_m(jaw_pivot, head_pivot)},
+    {"name": "LeftEye", "translation": rel_m(eye_cL, head_pivot)},
+    {"name": "RightEye", "translation": rel_m(eye_cR, head_pivot)},
     {"name": "Body", "mesh": 1, "skin": 0},
 ]
 # Hips — корень humanoid-скелета. Шея и голова остаются теми же узлами,
