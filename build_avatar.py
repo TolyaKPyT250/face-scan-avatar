@@ -11,6 +11,7 @@ DATA_DIR = os.environ.get("FACE_DATA_DIR") or os.path.join(ROOT, "profiles", "Т
 os.environ["FACE_DATA_DIR"] = DATA_DIR
 sys.path.insert(0, ROOT)
 import avatar_geo as ag
+import body_rig as br
 
 SCALE = 0.01  # см -> м
 
@@ -76,6 +77,10 @@ if PARAMS:
     for _m in range(M):
         deltas[_m] = cp.deform(V0 + D0[_m], PARAMS, w=wfix) - V
     print("character params applied:", {k: round(float(v), 2) for k, v in PARAMS.items() if k != "name"})
+
+# Параметры тела и единый порядок дополнительных humanoid-костей.
+BODY_PARAMS = cp.body_kwargs(PARAMS) if PARAMS else None
+BODY_BONES = br.bone_specs(BODY_PARAMS)
 
 # ---------- GLB blob ----------
 CT = {5120: ("i1", 1), 5121: ("u1", 1), 5122: ("i2", 2), 5123: ("u2", 2), 5125: ("u4", 4), 5126: ("f4", 4)}
@@ -249,7 +254,7 @@ parts.append(("Neck", prim(Vnk, Fnk, uvnk, nnk, Jnk, Wnk, 0, np.zeros((M, len(Vn
 
 # 9. тело (скульпт) — материалы: BodySkin(3), Shirt(7), Pants(8), Shoes(9)
 import gen_body2 as gb
-body = gb.build_body(params=(cp.body_kwargs(PARAMS) if PARAMS else None), step=0.7)
+body = gb.build_body(params=BODY_PARAMS, step=1.0)
 Vb, Fb, Fmb = body["V"].astype(np.float64), body["F"].astype(np.int64), body["Fmat"].astype(np.int64)
 body_prims = []
 MAT_MAP = {gb.MAT_SKIN: 3, gb.MAT_SHIRT: 7, gb.MAT_PANTS: 8, gb.MAT_SHOES: 9}
@@ -263,10 +268,13 @@ for mi, matidx in MAT_MAP.items():
     Pb = Vb[used]; F2 = remap[fm]
     Nb = normals_of(Pb, F2)
     P = (Pb * SCALE).astype(np.float32)
+    Jb, Wb = br.skin_weights(Pb, body["params"], joint_offset=5)
     body_prims.append({
         "attributes": {
             "POSITION": B.acc(np.ascontiguousarray(P), 5126, "VEC3", len(P), minmax=True, target=ARRAY_BUFFER),
             "NORMAL": B.acc(np.ascontiguousarray(Nb.astype(np.float32)), 5126, "VEC3", len(P), target=ARRAY_BUFFER),
+            "JOINTS_0": B.acc(np.ascontiguousarray(Jb), 5121, "VEC4", len(P), target=ARRAY_BUFFER),
+            "WEIGHTS_0": B.acc(np.ascontiguousarray(Wb), 5126, "VEC4", len(P), target=ARRAY_BUFFER),
         },
         "indices": B.acc(np.ascontiguousarray(F2.astype(np.uint32).reshape(-1)), 5125, "SCALAR", len(F2) * 3, target=ELEMENT_ARRAY_BUFFER),
         "material": matidx,
@@ -274,8 +282,10 @@ for mi, matidx in MAT_MAP.items():
 
 # ---------- скелет ----------
 neck_pivot = np.array([0.0, -10.0, -1.0])  # см
-joints_world = [neck_pivot, head_pivot, jaw_pivot, eye_cL, eye_cR]
-ibm = np.zeros((5, 16), np.float32)
+joints_world = [neck_pivot, head_pivot, jaw_pivot, eye_cL, eye_cR] + [
+    np.asarray(pos, dtype=np.float64) for _, _, pos in BODY_BONES
+]
+ibm = np.zeros((len(joints_world), 16), np.float32)
 for i, p in enumerate(joints_world):
     m = np.eye(4, dtype=np.float32)
     m[0, 3] = -p[0] * SCALE; m[1, 3] = -p[1] * SCALE; m[2, 3] = -p[2] * SCALE
@@ -380,20 +390,30 @@ if os.path.exists(os.path.join(DATA_DIR, "landmarks_vid2.npz")):
 
 # ---------- glTF ----------
 ht = float(PARAMS.get("hair_tone", 0.35))
+nodes = [
+    {"name": "FaceMesh", "mesh": 0, "skin": 0},
+    {"name": "neck", "translation": [0.0, 0.0, 0.0], "children": [2]},
+    {"name": "head", "translation": rel_m(head_pivot, neck_pivot), "children": [3, 4, 5]},
+    {"name": "jaw", "translation": rel_m(jaw_pivot, head_pivot)},
+    {"name": "eyeLeft", "translation": rel_m(eye_cL, head_pivot)},
+    {"name": "eyeRight", "translation": rel_m(eye_cR, head_pivot)},
+    {"name": "Body", "mesh": 1, "skin": 0},
+]
+# Корень skeleton обязан находиться в neck_pivot: это та же мировая точка,
+# относительно которой рассчитаны inverse-bind matrices.
+nodes[1]["translation"] = rel_m(neck_pivot, np.zeros(3))
+body_joint_nodes, _ = br.append_nodes(
+    nodes, BODY_PARAMS, root_node_index=1,
+    root_position_cm=neck_pivot, scale=SCALE
+)
+skin_joint_nodes = [1, 2, 3, 4, 5] + body_joint_nodes
+
 gltf = {
     "asset": {"version": "2.0", "generator": "Multitool face-scan avatar v3 (face + mouth cavity + teeth + tongue + neck + sculpted body)"},
     "scene": 0,
     "scenes": [{"name": "Scene", "nodes": [0, 1, 6]}],
-    "nodes": [
-        {"name": "FaceMesh", "mesh": 0, "skin": 0},
-        {"name": "neck", "translation": [0.0, 0.0, 0.0], "children": [2]},
-        {"name": "head", "translation": rel_m(head_pivot, neck_pivot), "children": [3, 4, 5]},
-        {"name": "jaw", "translation": rel_m(jaw_pivot, head_pivot)},
-        {"name": "eyeLeft", "translation": rel_m(eye_cL, head_pivot)},
-        {"name": "eyeRight", "translation": rel_m(eye_cR, head_pivot)},
-        {"name": "Body", "mesh": 1},
-    ],
-    "skins": [{"name": "FaceSkeleton", "joints": [1, 2, 3, 4, 5], "inverseBindMatrices": ibm_acc, "skeleton": 1}],
+    "nodes": nodes,
+    "skins": [{"name": "CharacterSkeleton", "joints": skin_joint_nodes, "inverseBindMatrices": ibm_acc, "skeleton": 1}],
     "meshes": [{
         "name": "FaceHead",
         "primitives": [p for _, p in parts],
