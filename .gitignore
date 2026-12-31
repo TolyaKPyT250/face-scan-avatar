@@ -52,5 +52,9 @@ desktop.ini
 !examples/previews/*.png
 !examples/previews/*.jpg
 
+# иллюстрации к документам (docs/) хранятся намеренно
+!docs/images/*.jpg
+!docs/images/*.png
+
 # локальный вспомогательный скрипт скриншотов окна
 _grab_window.py
