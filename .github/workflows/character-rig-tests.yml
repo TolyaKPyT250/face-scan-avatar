@@ -1,0 +1,22 @@
+name: Character rig checks
+
+on:
+  push:
+    branches:
+      - feature/ps2-character-rework
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  body-rig:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install geometry test dependencies
+        run: python -m pip install --upgrade numpy scikit-image
+      - name: Run body mesh and rig tests
+        run: python -m unittest -v test_body_rig test_body_mesh
