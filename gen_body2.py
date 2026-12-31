@@ -282,10 +282,15 @@ def build_body(params=None, step=0.7, bounds=None):
     return dict(V=Vout, F=Fout, Fmat=Fmout, params=P)
 
 
-def connected_cleanup(V, F, Fmat, min_area=0.0):
-    """Удаляет мелкие висячие куски (по связности граней) — оставляет крупнейшую компоненту."""
-    n = len(V)
-    parent = np.arange(n)
+def connected_cleanup(V, F, Fmat, min_area=0.15):
+    """Удаляет только очень мелкие изолированные компоненты (min_area в см²)."""
+    V = np.asarray(V, dtype=np.float64)
+    F = np.asarray(F, dtype=np.int64)
+    Fmat = np.asarray(Fmat, dtype=np.int32)
+    if len(F) == 0:
+        return V.astype(np.float32), F, Fmat
+
+    parent = np.arange(len(V), dtype=np.int64)
 
     def find(x):
         while parent[x] != x:
@@ -299,15 +304,23 @@ def connected_cleanup(V, F, Fmat, min_area=0.0):
             parent[rb] = ra
         if ra != rc:
             parent[rc] = ra
-    roots = np.array([find(int(f[0])) for f in F])
-    vals, counts = np.unique(roots, return_counts=True)
-    keep_root = vals[np.argmax(counts)]
-    keep = roots == keep_root
-    F2 = F[keep]; Fm2 = Fmat[keep]
-    used = np.unique(F2)
-    remap = -np.ones(n, np.int64); remap[used] = np.arange(len(used))
-    return V[used], remap[F2], Fm2
 
+    face_roots = np.asarray([find(int(face[0])) for face in F], dtype=np.int64)
+    tri = V[F]
+    areas = 0.5 * np.linalg.norm(np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]), axis=1)
+    roots, inverse = np.unique(face_roots, return_inverse=True)
+    component_areas = np.bincount(inverse, weights=areas, minlength=len(roots))
+    keep_components = component_areas >= float(min_area)
+    if not np.any(keep_components):
+        keep_components[np.argmax(component_areas)] = True
+    keep_roots = roots[keep_components]
+    keep = np.isin(face_roots, keep_roots)
+    F2 = F[keep]
+    Fm2 = Fmat[keep]
+    used = np.unique(F2)
+    remap = -np.ones(len(V), np.int64)
+    remap[used] = np.arange(len(used))
+    return V[used].astype(np.float32), remap[F2], Fm2
 
 if __name__ == "__main__":
     import time
