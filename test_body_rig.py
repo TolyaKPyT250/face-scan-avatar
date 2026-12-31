@@ -19,11 +19,16 @@ class BodyRigTests(unittest.TestCase):
             seen.add(name)
 
         for name in (
-            "Hips", "Spine", "Chest", "LeftUpperArm", "LeftLowerArm", "LeftHand",
+            "Hips", "Spine", "Chest", "LeftShoulder", "LeftUpperArm", "LeftLowerArm", "LeftHand",
             "LeftUpperLeg", "LeftLowerLeg", "LeftFoot", "LeftThumbProximal",
             "LeftIndexProximal", "RightMiddleDistal",
         ):
             self.assertIn(name, names)
+
+        positions = {name: np.asarray(pos) for name, _, pos in specs}
+        np.testing.assert_allclose(positions["LeftUpperArm"], [16.2, -19.0, 0.0], atol=1e-6)
+        np.testing.assert_allclose(positions["LeftLowerArm"], [19.2, -45.5, 1.0], atol=1e-6)
+        np.testing.assert_allclose(positions["LeftHand"], [21.0, -67.0, 2.6], atol=1e-6)
 
     def test_skin_weights_are_valid_and_normalized(self):
         points = np.array([
