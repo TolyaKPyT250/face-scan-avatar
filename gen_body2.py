@@ -177,8 +177,12 @@ def build_body(params=None, step=0.7, bounds=None):
         d = _sd_ell(q, np.array([0, -29.0, 0.4]), np.array([cw, 17.0, cd]))          # грудь
         d = _smin(d, _sd_ell(q, np.array([0, -47.0, 0.2]), np.array([ww, 16.0, wd])), 4.0)  # талия
         d = _smin(d, _sd_ell(q, np.array([0, -64.0, 0.0]), np.array([hw, 13.0, hd])), 4.0)  # таз
-        # трапеции/плечи: капсулы от шеи к суставам
+        # Трапеция: читаемый скат от основания шеи к акромиону,
+        # затем отдельная дельтовидная зона плеча.
         for s in (1, -1):
+            trap_a = np.array([s * 3.0, -10.0, -0.8])
+            trap_b = np.array([s * 9.0, -15.0, 0.0])
+            d = _smin(d, _sd_rcone(q, trap_a, trap_b, 2.5 + 0.2 * mus, 4.0 + 0.3 * mus), 2.0)
             a = np.array([s * 3.5, -12.5, -0.5]); b = np.array([s * P["shoulder"], sh_y + 0.3, 0.0])
             d = _smin(d, _sd_rcone(q, a, b, 3.8 + 0.4 * mus, 4.4 + 0.5 * mus + fat), 2.6)
             d = _smin(d, np.linalg.norm(q - np.array([s * P["shoulder"], sh_y, 0.0]), axis=1) - (4.4 + 0.5 * mus + fat), 2.0)
