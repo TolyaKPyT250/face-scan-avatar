@@ -239,8 +239,12 @@ Jsk, Wsk = skin_head_jaw(w_sk)
 parts.append(("SkullBack", prim(Vsk, Fsk, uvsk, nsk, Jsk, Wsk, 0, np.zeros((M, len(Vsk), 3)))))
 
 # 8. шея
-NECK_RINGS = [(-2.0, -1.5, 5.40, 5.00), (-5.0, -1.4, 5.35, 4.90), (-8.0, -1.2, 5.30, 4.80),
-              (-11.0, -0.8, 5.45, 4.85), (-14.0, -0.3, 6.30, 5.50), (-17.5, 0.1, 8.6, 7.0)]
+NECK_RINGS = [
+    (-3.0, -1.3, 5.00, 4.70),
+    (-6.5, -1.2, 4.95, 4.60),
+    (-10.0, -0.9, 5.05, 4.65),
+    (-13.0, -0.4, 5.50, 5.00),
+]
 Vnk, Fnk, ynk = ag.build_neck(NECK_RINGS, sides=24)
 nnk = normals_of(Vnk, Fnk)
 w_head_nk = ag.smoothstep(-11.0, -3.0, ynk)
