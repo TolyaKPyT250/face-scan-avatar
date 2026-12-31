@@ -19,9 +19,9 @@ class BodyRigTests(unittest.TestCase):
             seen.add(name)
 
         for name in (
-            "Hips", "Spine", "Chest", "UpperArm.L", "LowerArm.L", "Hand.L",
-            "UpperLeg.L", "LowerLeg.L", "Foot.L", "ThumbProximal.L",
-            "IndexProximal.L", "MiddleDistal.R",
+            "Hips", "Spine", "Chest", "LeftUpperArm", "LeftLowerArm", "LeftHand",
+            "LeftUpperLeg", "LeftLowerLeg", "LeftFoot", "LeftThumbProximal",
+            "LeftIndexProximal", "RightMiddleDistal",
         ):
             self.assertIn(name, names)
 
