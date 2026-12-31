@@ -257,6 +257,13 @@ parts.append(("Neck", prim(Vnk, Fnk, uvnk, nnk, Jnk, Wnk, 0, np.zeros((M, len(Vn
 import gen_body2 as gb
 body = gb.build_body(params=BODY_PARAMS, step=0.7)
 Vb, Fb, Fmb = body["V"].astype(np.float64), body["F"].astype(np.int64), body["Fmat"].astype(np.int64)
+Vb, Fb, Fmb = gb.connected_cleanup(Vb, Fb, Fmb, min_area=0.15)
+print("body cleanup:", len(Vb), "verts,", len(Fb), "triangles")
+# Веса сглаживаются на полной связной поверхности до разбиения по материалам:
+# это не позволяет швам материала создавать разрывы поля skin weights.
+Jb_all, Wb_all = br.skin_weights(
+    Vb, body["params"], joint_offset=5, faces=Fb, smoothing_iterations=12
+)
 body_prims = []
 MAT_MAP = {gb.MAT_SKIN: 3, gb.MAT_SHIRT: 7, gb.MAT_PANTS: 8, gb.MAT_SHOES: 9}
 for mi, matidx in MAT_MAP.items():
@@ -269,7 +276,7 @@ for mi, matidx in MAT_MAP.items():
     Pb = Vb[used]; F2 = remap[fm]
     Nb = normals_of(Pb, F2)
     P = (Pb * SCALE).astype(np.float32)
-    Jb, Wb = br.skin_weights(Pb, body["params"], joint_offset=5, neck_position_cm=neck_pivot)
+    Jb, Wb = Jb_all[used], Wb_all[used]
     body_prims.append({
         "attributes": {
             "POSITION": B.acc(np.ascontiguousarray(P), 5126, "VEC3", len(P), minmax=True, target=ARRAY_BUFFER),
