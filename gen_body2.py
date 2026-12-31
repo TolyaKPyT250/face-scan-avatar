@@ -172,7 +172,11 @@ def build_body(params=None, step=0.7, bounds=None):
         return d
 
     if bounds is None:
-        bounds = ((-25.0, 25.0), (fl - 3.0, 13.0), (-15.0, 22.0))
+        # Большой палец и кисть выходят за прежние ±25 см; границы считаем
+        # от выбранных пропорций, чтобы marching cubes не обрезал поверхность.
+        hand_extent = (P["shoulder"] + 4.8 * armk) * 1.03 + 6.0
+        x_bound = max(25.0, hand_extent)
+        bounds = ((-x_bound, x_bound), (fl - 3.0, 13.0), (-15.0, 22.0))
     xs = np.arange(bounds[0][0], bounds[0][1] + 1e-6, step)
     ys = np.arange(bounds[1][0], bounds[1][1] + 1e-6, step)
     zs = np.arange(bounds[2][0], bounds[2][1] + 1e-6, step)
