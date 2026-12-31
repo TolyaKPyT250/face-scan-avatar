@@ -276,7 +276,7 @@ def build_tongue(cx=0.0, cy=-4.98, cz=3.95, rx=1.55, ry=0.55, rz=1.6):
 
 # ------------------------------------------------------------------ волосы
 def hairline_y(theta):
-    """Гладкая периодическая линия роста волос: перед, виски, бакенбарды, затылок."""
+    """Гладкая периодическая Catmull–Rom линия роста волос."""
     anchors = np.array([
         [0.0, 6.0],
         [np.pi / 3.0, 4.0],
@@ -286,22 +286,26 @@ def hairline_y(theta):
         [4.0 * np.pi / 3.0, -2.5],
         [3.0 * np.pi / 2.0, 0.8],
         [5.0 * np.pi / 3.0, 4.0],
-        [2.0 * np.pi, 6.0],
     ], dtype=np.float64)
+    ax = anchors[:, 0]
+    ay = anchors[:, 1]
     t = np.mod(np.asarray(theta, dtype=np.float64), 2.0 * np.pi)
     flat = t.reshape(-1)
     out = np.empty_like(flat)
-    ax = anchors[:, 0]
-    ay = anchors[:, 1]
+    n = len(ax)
     for k, value in enumerate(flat):
         i = int(np.searchsorted(ax, value, side="right") - 1)
-        i = max(0, min(i, len(ax) - 2))
-        t0, t1 = ax[i], ax[i + 1]
-        u = (value - t0) / max(t1 - t0, 1e-12)
-        p0 = ay[max(i - 1, 0)]
+        if i < 0:
+            i = n - 1
+        j = (i + 1) % n
+        t0 = ax[i]
+        t1 = ax[j] if j > i else ax[j] + 2.0 * np.pi
+        value_local = value if value >= t0 else value + 2.0 * np.pi
+        u = (value_local - t0) / max(t1 - t0, 1e-12)
+        p0 = ay[(i - 1) % n]
         p1 = ay[i]
-        p2 = ay[i + 1]
-        p3 = ay[min(i + 2, len(ay) - 1)]
+        p2 = ay[j]
+        p3 = ay[(j + 1) % n]
         out[k] = 0.5 * (
             2.0 * p1
             + (-p0 + p2) * u
@@ -311,9 +315,8 @@ def hairline_y(theta):
     result = out.reshape(t.shape)
     return float(result) if result.ndim == 0 else result
 
-
 def build_hair(cx=0.0, cy=0.9, cz=-2.6, rx=8.15, ry=8.4, rz=8.0,
-               y_front=6.0, y_side=0.8, y_back=-6.0, n_az=40, n_phi=8,
+               y_front=6.0, y_side=0.8, y_back=-6.0, n_az=40, n_phi=7,
                thickness=0.5, strand_count=12):
     """Low-poly hair cap with a smooth hairline, visible rim thickness and angular locks."""
     # Keep optional legacy controls while using a continuous periodic spline.
