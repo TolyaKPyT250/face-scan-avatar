@@ -81,6 +81,7 @@ if PARAMS:
 # Параметры тела и единый порядок дополнительных humanoid-костей.
 BODY_PARAMS = cp.body_kwargs(PARAMS) if PARAMS else None
 BODY_BONES = br.bone_specs(BODY_PARAMS)
+neck_pivot = np.array([0.0, -10.0, -1.0], dtype=np.float64)  # см
 
 # ---------- GLB blob ----------
 CT = {5120: ("i1", 1), 5121: ("u1", 1), 5122: ("i2", 2), 5123: ("u2", 2), 5125: ("u4", 4), 5126: ("f4", 4)}
@@ -281,7 +282,6 @@ for mi, matidx in MAT_MAP.items():
     })
 
 # ---------- скелет ----------
-neck_pivot = np.array([0.0, -10.0, -1.0])  # см
 joints_world = [neck_pivot, head_pivot, jaw_pivot, eye_cL, eye_cR] + [
     np.asarray(pos, dtype=np.float64) for _, _, pos in BODY_BONES
 ]
