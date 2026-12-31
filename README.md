@@ -72,7 +72,9 @@ python face_creator.py
 | `avatar_geo.py` | Геометрия аватара: затылок, шея, полость рта, зубы, язык, волосы |
 | `gen_body2.py` | Скульптинг тела (SDF + marching cubes), руки и пальцы, материалы одежды |
 | `body_rig.py` | Humanoid-скелет тела и плавные skin weights для GLB/Unity |
-| `test_body_rig.py` | Структурные тесты и проверки весов body rig |
+| `test_body_rig.py` | Структурные тесты humanoid-скелета и проверка влияния костей пальцев |
+| `test_body_mesh.py` | Smoke-тесты геометрии, индексов и материалов SDF-тела |
+| `.github/workflows/character-rig-tests.yml` | GitHub Actions: запуск тестов тела и рига |
 | `character_params.py` | Параметры «Создания персонажа» (лицо/тело/волосы) |
 | `build_avatar.py` | Сборка GLB-аватара (риг, морфы, клипы, материалы) |
 | `export_blender.py` | GLB → `.blend` + `.fbx` через `bpy` (проверка импортом) |
@@ -84,6 +86,15 @@ python face_creator.py
 | `verify_glb.py`, `blender_check.py`, `blender_check_sk.py` | Проверки GLB и `.blend` |
 | `topology.json` | Топология FaceMesh (нужна `make_rig.py`) |
 | остальные `*.py` | Диагностические/разовые скрипты, использованные при отладке |
+
+## Проверки
+
+```powershell
+python -m unittest -v test_body_rig test_body_mesh
+```
+
+Тесты проверяют иерархию костей, нормализацию skin weights, влияние костей пальцев
+и базовую целостность процедурного меша. Тесты не заменяют просмотр деформаций в Blender/Unity.
 
 ## Примеры
 
