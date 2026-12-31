@@ -5,6 +5,7 @@ import numpy as np
 
 import gen_body2 as gb
 import avatar_geo as ag
+import body_rig as br
 
 
 class BodyMeshTests(unittest.TestCase):
@@ -32,6 +33,42 @@ class BodyMeshTests(unittest.TestCase):
         self.assertTrue(set(np.unique(self.body["Fmat"]).tolist()).issuperset({
             gb.MAT_SKIN, gb.MAT_SHIRT, gb.MAT_PANTS, gb.MAT_SHOES
         }))
+
+    def test_real_mesh_weights_respect_anatomical_regions(self):
+        v = self.body["V"].astype(np.float64)
+        f = self.body["F"].astype(np.int64)
+        joints, weights = br.skin_weights(
+            v, self.body["params"], faces=f, smoothing_iterations=12
+        )
+        self.assertEqual(joints.shape, (len(v), 4))
+        np.testing.assert_allclose(weights.sum(axis=1), 1.0, atol=1e-5)
+
+        names = [name for name, _, _ in br.bone_specs(self.body["params"])]
+        slot = {name: 5 + i for i, name in enumerate(names)}
+        regions = br.classify_body_regions(v, self.body["params"])
+
+        arm_rows = np.where(regions["arm"])[0]
+        self.assertGreater(len(arm_rows), 0)
+        forbidden = ["Hips", "LeftUpperLeg", "LeftLowerLeg", "LeftFoot", "LeftToes",
+                     "RightUpperLeg", "RightLowerLeg", "RightFoot", "RightToes"]
+        for name in forbidden:
+            amount = np.sum(weights[arm_rows] * (joints[arm_rows] == slot[name]), axis=1)
+            self.assertLessEqual(float(amount.max()), 0.005, name)
+
+        finger_rows = np.where(regions["finger"])[0]
+        self.assertGreater(len(finger_rows), 0)
+        for row in finger_rows:
+            digit = str(regions["digit"][row])
+            side = digit[:4]
+            own = digit[4:]
+            for other in ("Index", "Middle", "Ring", "Pinky", "Thumb"):
+                if other == own:
+                    continue
+                names_for_digit = [n for n in names
+                                   if n.startswith(side) and n[len(side):].startswith(other)]
+                foreign = sum(float(np.sum(weights[row] * (joints[row] == slot[n])))
+                              for n in names_for_digit)
+                self.assertLess(foreign, 0.02, (digit, other, foreign))
 
     def test_material_boundary_split_uses_exact_planes(self):
         v = np.array([
