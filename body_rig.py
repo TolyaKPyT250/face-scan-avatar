@@ -8,10 +8,10 @@ import numpy as np
 
 
 _FINGER_OFFSETS = (
-    ("Index", -1.5, 7.4),
-    ("Middle", -0.5, 8.4),
-    ("Ring", 0.5, 8.4),
-    ("Pinky", 1.5, 7.4),
+    ("Index", -1.65, 10.0),
+    ("Middle", -0.55, 10.8),
+    ("Ring", 0.55, 10.0),
+    ("Pinky", 1.65, 8.6),
 )
 
 
@@ -44,9 +44,9 @@ def bone_specs(params=None):
         palm = np.array([wrist * 1.03, -75.8, 2.9], dtype=np.float64)
         for finger_name, offset, length in _FINGER_OFFSETS:
             spread = side * offset
-            base = np.array([palm[0] + spread * 0.82, palm[1] - 4.0, palm[2] + 0.15])
-            middle = np.array([palm[0] + spread * 0.93, base[1] - length * 0.52, palm[2] + 0.23])
-            tip = np.array([palm[0] + spread * 1.02, base[1] - length, palm[2] + 0.30])
+            base = np.array([palm[0] + spread * 1.10, palm[1] - 4.0, palm[2] + 0.15])
+            middle = np.array([palm[0] + spread * 1.20, base[1] - length * 0.52, palm[2] + 0.23])
+            tip = np.array([palm[0] + spread * 1.30, base[1] - length, palm[2] + 0.30])
             n0 = f"{label}{finger_name}Proximal"
             n1 = f"{label}{finger_name}Intermediate"
             n2 = f"{label}{finger_name}Distal"
