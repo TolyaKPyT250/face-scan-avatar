@@ -42,3 +42,15 @@ venv/
 .vscode/
 Thumbs.db
 desktop.ini
+
+# примеры (examples/) хранятся в репозитории намеренно
+!examples/**
+!examples/character_example.json
+!examples/model/*.glb
+!examples/model/*.blend
+!examples/model/*.fbx
+!examples/previews/*.png
+!examples/previews/*.jpg
+
+# локальный вспомогательный скрипт скриншотов окна
+_grab_window.py

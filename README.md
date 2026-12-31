@@ -83,9 +83,16 @@ python face_creator.py
 | `topology.json` | Топология FaceMesh (нужна `make_rig.py`) |
 | остальные `*.py` | Диагностические/разовые скрипты, использованные при отладке |
 
+## Примеры
+
+Папка [`examples/`](examples/README.md) — «как это делается и что выходит»: скриншоты
+интерфейса (Face Studio, Face Rig Live, «Создание персонажа»), рендеры готового аватара
+(ракурсы, рот закрыт/открыт, тело, пример персонажа, вид в Blender), пример параметров
+персонажа `character_example.json` и готовые модели в `examples/model/` (GLB ×2, `.blend`, `.fbx`).
+
 ## Что НЕ хранится в репозитории
 
-См. `.gitignore`: личные данные и тяжёлые артефакты — `profiles/`, `frames*/`, `recordings/`, `train_out/`, `characters/`, `avatar_out/`, `models/`, а также `*.npz`, `*.glb`, `*.blend`, `*.fbx`, `*.png/jpg`, логи. Всё это генерируется локально шагами выше.
+См. `.gitignore`: личные данные и тяжёлые артефакты — `profiles/`, `frames*/`, `recordings/`, `train_out/`, `characters/`, `avatar_out/`, `models/`, а также `*.npz`, `*.glb`, `*.blend`, `*.fbx`, `*.png/jpg`, логи. Всё это генерируется локально шагами выше. Исключение — папка `examples/` (превью и примеры моделей), она хранится намеренно.
 
 ## Ограничения
 

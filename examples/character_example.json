@@ -1,0 +1,22 @@
+{
+ "face_w": 0.8,
+ "face_h": -0.4,
+ "jaw_w": 0.7,
+ "jaw_len": 0.5,
+ "chin_fwd": 0.6,
+ "cheek_w": 0.5,
+ "brow_h": -0.4,
+ "nose_w": 0.7,
+ "nose_len": -0.5,
+ "mouth_w": 0.6,
+ "lip_thick": 0.8,
+ "shoulder": 0.6,
+ "chest": 0.4,
+ "waist": -0.3,
+ "hips": 0.4,
+ "arm_r": 0.3,
+ "leg_r": 0.2,
+ "muscle": 0.5,
+ "fat": 0.2,
+ "hair_tone": 0.8
+}
