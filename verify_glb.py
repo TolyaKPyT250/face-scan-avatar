@@ -61,22 +61,50 @@ def check(path):
     print("  face verts:", len(P), "weight sums min/max: %.4f %.4f" % (Wt.sum(1).min(), Wt.sum(1).max()),
           "joints max:", int(J.max()))
     assert np.allclose(Wt.sum(1), 1.0, atol=1e-4)
-    assert J.max() < len(js["nodes"])
+    assert J.max() < len(js["skins"][0]["joints"])
     ind = acc(js, binbuf, prim["indices"]).reshape(-1, 3)
     assert ind.max() < len(P)
-    # IBM
-    # glTF хранит матрицы в column-major — для умножения приводим к row-major (транспонируем)
-    ibm = acc(js, binbuf, js["skins"][0]["inverseBindMatrices"]).reshape(4, 4, 4).transpose(0, 2, 1)
-    # проверка bind-позы: world(T_j) * IBM_j == I
-    piv = []
-    headT = np.array(js["nodes"][1]["translation"])
-    piv.append(headT)
-    for ni in (2, 3, 4):
-        piv.append(headT + np.array(js["nodes"][ni]["translation"]))
-    for j in range(4):
-        Mw = np.eye(4); Mw[:3, 3] = piv[j]
-        assert np.allclose(Mw @ ibm[j], np.eye(4), atol=1e-5), "IBM mismatch joint %d" % j
-    print("  skin bind-pose check OK (world*IBM = I for 4 joints)")
+
+    # Проверяем JOINTS/WEIGHTS на всех примитивах, включая новое тело и пальцы.
+    joint_count = len(js["skins"][0]["joints"])
+    for mesh_i, mesh in enumerate(js["meshes"]):
+        for prim_i, pr in enumerate(mesh["primitives"]):
+            attrs = pr["attributes"]
+            if "JOINTS_0" not in attrs:
+                continue
+            jj = acc(js, binbuf, attrs["JOINTS_0"])
+            ww = acc(js, binbuf, attrs["WEIGHTS_0"]).astype(np.float64)
+            assert jj.shape == ww.shape and jj.shape[1] == 4
+            assert int(jj.max()) < joint_count
+            assert np.all(np.isfinite(ww)) and np.all(ww >= 0.0)
+            assert np.allclose(ww.sum(1), 1.0, atol=1e-4), (mesh_i, prim_i)
+    print("  skin weights check OK for all meshes")
+
+    # Проверяем inverse-bind matrices для всех суставов по мировой bind-позе.
+    # Текущий риг использует только translation в rest pose, поэтому суммируем
+    # локальные translations по родительской цепочке.
+    nodes = js["nodes"]
+    parent = {}
+    for ni, node in enumerate(nodes):
+        for child in node.get("children", []):
+            parent[int(child)] = ni
+
+    world_cache = {}
+    def world_translation(ni):
+        if ni in world_cache:
+            return world_cache[ni]
+        local = np.asarray(nodes[ni].get("translation", [0.0, 0.0, 0.0]), dtype=np.float64)
+        value = world_translation(parent[ni]) + local if ni in parent else local
+        world_cache[ni] = value
+        return value
+
+    joint_nodes = js["skins"][0]["joints"]
+    ibm = acc(js, binbuf, js["skins"][0]["inverseBindMatrices"]).reshape(-1, 4, 4).transpose(0, 2, 1)
+    assert len(ibm) == len(joint_nodes)
+    for j, ni in enumerate(joint_nodes):
+        Mw = np.eye(4); Mw[:3, 3] = world_translation(int(ni))
+        assert np.allclose(Mw @ ibm[j], np.eye(4), atol=1e-5), "IBM mismatch joint %d node %d" % (j, ni)
+    print("  skin bind-pose check OK (%d joints)" % len(joint_nodes))
     anim = js.get("animations", [])
     if anim:
         a0 = anim[0]
