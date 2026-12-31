@@ -290,7 +290,7 @@ for i, p in enumerate(joints_world):
     m = np.eye(4, dtype=np.float32)
     m[0, 3] = -p[0] * SCALE; m[1, 3] = -p[1] * SCALE; m[2, 3] = -p[2] * SCALE
     ibm[i] = m.T.reshape(-1)
-ibm_acc = B.acc(np.ascontiguousarray(ibm), 5126, "MAT4", 5)
+ibm_acc = B.acc(np.ascontiguousarray(ibm), 5126, "MAT4", len(joints_world))
 
 
 def rel_m(p, parent):
