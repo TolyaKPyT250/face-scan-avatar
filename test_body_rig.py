@@ -40,6 +40,16 @@ class BodyRigTests(unittest.TestCase):
         self.assertTrue(np.all(weights >= 0.0))
         np.testing.assert_allclose(weights.sum(axis=1), 1.0, atol=1e-5)
 
+        # A vertex at a fingertip must retain influence from its distal finger joint.
+        specs = br.bone_specs()
+        distal_index = next(i for i, (name, _, _) in enumerate(specs)
+                            if name == "LeftIndexDistal")
+        distal_tip = np.asarray(specs[distal_index][2], dtype=np.float64)[None, :]
+        finger_joints, finger_weights = br.skin_weights(distal_tip)
+        finger_slot = 5 + distal_index
+        self.assertIn(finger_slot, finger_joints[0])
+        self.assertGreater(float(finger_weights[0, np.where(finger_joints[0] == finger_slot)[0][0]]), 0.0)
+
     def test_body_node_tree_is_parented_from_hips(self):
         nodes = [
             {"name": "FaceMesh"},
