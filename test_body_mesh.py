@@ -59,8 +59,8 @@ class BodyMeshTests(unittest.TestCase):
         self.assertGreater(len(finger_rows), 0)
         for row in finger_rows:
             digit = str(regions["digit"][row])
-            side = digit[:4]
-            own = digit[4:]
+            side = "Right" if digit.startswith("Right") else "Left"
+            own = digit[len(side):]
             for other in ("Index", "Middle", "Ring", "Pinky", "Thumb"):
                 if other == own:
                     continue
