@@ -23,7 +23,7 @@ def bone_specs(params=None):
     for side, label in ((1.0, "Left"), (-1.0, "Right")):
         joints = cs.limb_joints(p, side)
         bones.extend([
-            (f"{label}Shoulder", "Chest", tuple(side * core["clavicle"] * np.array([1.0, 0.0, 0.0]) + np.array([0.0, -12.5, -0.5]))),
+            (f"{label}Shoulder", "Chest", tuple(core["clavicle"] * np.array([side, 1.0, 1.0]))),
             (f"{label}UpperArm", f"{label}Shoulder", tuple(joints["shoulder"])),
             (f"{label}LowerArm", f"{label}UpperArm", tuple(joints["elbow"])),
             (f"{label}Hand", f"{label}LowerArm", tuple(joints["wrist"])),
@@ -172,7 +172,8 @@ def classify_body_regions(vertices_cm, params=None):
     y = points[:, 1]
     leg = (y < hip_y + 7.0) & (abs_x < 17.0)
     hand = (y < -60.0) & (abs_x >= 17.0)
-    arm = ((y >= -60.0) & (abs_x > 4.0)) | hand
+    arm_threshold = np.interp(y, [-60.0, -35.0, -10.0], [15.0, 13.0, 10.5])
+    arm = ((y >= -60.0) & (abs_x > arm_threshold)) | hand
     torso = ~(leg | arm)
     digits = _digit_regions(points, p)
     finger = digits != ""
