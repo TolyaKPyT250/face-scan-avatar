@@ -129,14 +129,15 @@ def build_body(params=None, step=0.7, bounds=None):
 
             # Пальцы: четыре слегка разведённых фаланговых объёма и отдельный большой палец.
             # Они начинаются внутри ладони, чтобы marching cubes дал единую поверхность.
-            for fi, offset in enumerate((-1.5, -0.5, 0.5, 1.5)):
+            finger_specs = ((-1.65, 10.0), (-0.55, 10.8), (0.55, 10.0), (1.65, 8.6))
+            for offset, length in finger_specs:
                 spread = s * offset
-                start = np.array([hand[0] + spread * 0.82, hand[1] - 4.0, hand[2] + 0.15])
-                length = 7.4 + (1.0 if fi in (1, 2) else 0.0)
-                end = np.array([hand[0] + spread * 1.02, hand[1] - 4.0 - length,
+                start = np.array([hand[0] + spread * 1.10, hand[1] - 4.0, hand[2] + 0.15])
+                end = np.array([hand[0] + spread * 1.30, hand[1] - 4.0 - length,
                                 hand[2] + 0.30])
-                finger = _sd_rcone(q, start, end, 0.88, 0.60)
-                dd = _smin(dd, finger, 0.42)
+                # Более тонкие пальцы с небольшим зазором между ними.
+                finger = _sd_rcone(q, start, end, 0.48, 0.30)
+                dd = _smin(dd, finger, 0.24)
 
             thumb_a = np.array([hand[0] + s * 1.8, hand[1] - 1.5, hand[2] + 0.1])
             thumb_b = np.array([hand[0] + s * 4.0, hand[1] - 5.0, hand[2] + 0.55])
