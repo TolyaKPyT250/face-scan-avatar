@@ -268,7 +268,7 @@ for mi, matidx in MAT_MAP.items():
     Pb = Vb[used]; F2 = remap[fm]
     Nb = normals_of(Pb, F2)
     P = (Pb * SCALE).astype(np.float32)
-    Jb, Wb = br.skin_weights(Pb, body["params"], joint_offset=5)
+    Jb, Wb = br.skin_weights(Pb, body["params"], joint_offset=5, neck_position_cm=neck_pivot)
     body_prims.append({
         "attributes": {
             "POSITION": B.acc(np.ascontiguousarray(P), 5126, "VEC3", len(P), minmax=True, target=ARRAY_BUFFER),
@@ -392,28 +392,30 @@ if os.path.exists(os.path.join(DATA_DIR, "landmarks_vid2.npz")):
 ht = float(PARAMS.get("hair_tone", 0.35))
 nodes = [
     {"name": "FaceMesh", "mesh": 0, "skin": 0},
-    {"name": "neck", "translation": [0.0, 0.0, 0.0], "children": [2]},
-    {"name": "head", "translation": rel_m(head_pivot, neck_pivot), "children": [3, 4, 5]},
+    {"name": "Neck", "translation": [0.0, 0.0, 0.0], "children": [2]},
+    {"name": "Head", "translation": rel_m(head_pivot, neck_pivot), "children": [3, 4, 5]},
     {"name": "jaw", "translation": rel_m(jaw_pivot, head_pivot)},
     {"name": "eyeLeft", "translation": rel_m(eye_cL, head_pivot)},
     {"name": "eyeRight", "translation": rel_m(eye_cR, head_pivot)},
     {"name": "Body", "mesh": 1, "skin": 0},
 ]
-# Корень skeleton обязан находиться в neck_pivot: это та же мировая точка,
-# относительно которой рассчитаны inverse-bind matrices.
-nodes[1]["translation"] = rel_m(neck_pivot, np.zeros(3))
+# Hips — корень humanoid-скелета. Шея и голова остаются теми же узлами,
+# но теперь являются потомками Chest, а не корнем всего скелета.
 body_joint_nodes, _ = br.append_nodes(
-    nodes, BODY_PARAMS, root_node_index=1,
-    root_position_cm=neck_pivot, scale=SCALE
+    nodes, BODY_PARAMS, root_node_index=None,
+    root_position_cm=(0.0, 0.0, 0.0), scale=SCALE
 )
+chest_node = body_joint_nodes[2]  # Hips -> Spine -> Chest
+nodes[chest_node].setdefault("children", []).append(1)
+nodes[1]["translation"] = rel_m(neck_pivot, BODY_BONES[2][2])
 skin_joint_nodes = [1, 2, 3, 4, 5] + body_joint_nodes
 
 gltf = {
     "asset": {"version": "2.0", "generator": "Multitool face-scan avatar v3 (face + mouth cavity + teeth + tongue + neck + sculpted body)"},
     "scene": 0,
-    "scenes": [{"name": "Scene", "nodes": [0, 1, 6]}],
+    "scenes": [{"name": "Scene", "nodes": [0, 6, body_joint_nodes[0]]}],
     "nodes": nodes,
-    "skins": [{"name": "CharacterSkeleton", "joints": skin_joint_nodes, "inverseBindMatrices": ibm_acc, "skeleton": 1}],
+    "skins": [{"name": "CharacterSkeleton", "joints": skin_joint_nodes, "inverseBindMatrices": ibm_acc, "skeleton": body_joint_nodes[0]}],
     "meshes": [{
         "name": "FaceHead",
         "primitives": [p for _, p in parts],
