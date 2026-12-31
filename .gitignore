@@ -1,0 +1,44 @@
+# --- личные данные и тяжёлые артефакты (не хранятся в репозитории) ---
+frames/
+frames_*/
+recordings/
+train_out/
+profiles/
+characters/
+avatar_out/
+models/
+__pycache__/
+*.pyc
+
+# промежуточные данные сборки профиля и аватара
+*.npz
+*.npy
+*.glb
+*.gltf
+*.blend
+*.blend1
+*.fbx
+*.task
+*.whl
+
+# картинки и логи (превью, диагностика, отчёты)
+*.png
+*.jpg
+*.jpeg
+*.log
+*.err
+*.tmp
+
+# производные данные конкретного профиля
+analysis.json
+best_frame.json
+wrin_params.json
+_eye_block.txt
+
+# служебное
+.venv/
+venv/
+.idea/
+.vscode/
+Thumbs.db
+desktop.ini
