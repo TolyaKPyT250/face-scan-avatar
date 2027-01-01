@@ -186,6 +186,43 @@ class BodyMeshTests(unittest.TestCase):
             self.assertGreaterEqual(float(crx - nrx), 0.35)
             self.assertGreaterEqual(float(crz - nrz - abs(ccz - ncz)), 0.30)
 
+    def test_low_poly_ears_follow_face_width_and_include_concha(self):
+        head_v, head_f = ag.ellipsoid(
+            0.0, -0.6, 0.6, 7.8, 8.3, 8.2, n_az=40, n_lat=18
+        )
+        # Use the front hemisphere as a deterministic open facial scan fixture.
+        front_mask = head_v[head_f][:, :, 2].mean(axis=1) >= 0.6
+        front_f = head_f[front_mask]
+        loops = ag.boundary_loops(front_f)
+        self.assertTrue(loops)
+        rim = max(loops, key=len)
+
+        ears_v, ears_f, ears_m = ag.build_ears(head_v, rim, sides=10)
+        self.assertTrue(np.all(np.isfinite(ears_v)))
+        self.assertTrue(np.all(ears_f >= 0))
+        self.assertLess(int(ears_f.max()), len(ears_v))
+        self.assertEqual(len(ears_m), len(ears_f))
+        self.assertEqual(set(np.unique(ears_m).tolist()), {3, 10})
+        self.assertGreater(float(ears_v[:, 0].max()), float(head_v[:, 0].max()) + 0.5)
+        self.assertLess(float(ears_v[:, 0].min()), float(head_v[:, 0].min()) - 0.5)
+        self.assertLess(len(ears_f), 500)
+
+    def test_neck_has_a_closed_base_for_head_only_exports(self):
+        rings = [
+            (-3.0, -1.3, 5.0, 4.7),
+            (-6.5, -1.2, 4.95, 4.6),
+            (-10.0, -0.9, 5.05, 4.65),
+            (-13.0, -0.4, 5.5, 5.0),
+        ]
+        sides = 16
+        neck_v, neck_f, neck_y = ag.build_neck(rings, sides=sides, cap_bottom=True)
+        self.assertEqual(len(neck_v), len(rings) * sides + 1)
+        self.assertEqual(len(neck_f), (len(rings) - 1) * sides * 2 + sides)
+        self.assertTrue(np.all(np.isfinite(neck_v)))
+        self.assertTrue(np.all(np.isfinite(neck_y)))
+        cap_center = neck_v[-1]
+        np.testing.assert_allclose(cap_center, neck_v[-1 - sides:-1].mean(axis=0), atol=1e-8)
+
     def test_hairline_is_continuous_and_hair_is_low_poly(self):
         theta = np.linspace(0.0, 2.0 * np.pi, 257, endpoint=False)
         line = ag.hairline_y(theta)
