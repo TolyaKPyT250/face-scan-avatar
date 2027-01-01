@@ -16,6 +16,7 @@ import body_mesh as bm
 import hand_geo as hg
 
 SCALE = 0.01  # см -> м
+HEAD_ONLY = os.environ.get("AVATAR_HEAD_ONLY", "").strip().lower() in ("1", "true", "yes", "on")
 
 S = np.load(os.path.join(DATA_DIR, "shape_sub.npz"))
 V = S["V"].astype(np.float64)
@@ -224,6 +225,12 @@ parts.append(("Tongue", prim(Vtg, Ftg, np.full((len(Vtg), 2), 0.5, np.float32), 
 
 # 7. затылок — строим до волос, чтобы волосы можно было проецировать на реальную поверхность.
 Vsk, Fsk, tsk, colsk, ncol = ag.build_skull_back(V, rim, center=(0.0, -0.6, 0.6), radii=(7.8, 10.2, 10.0), n_rings=8)
+# Keep broad planar facets on the rear skull instead of smooth ellipsoid shading.
+skull_tri_indices = np.asarray(Fsk, dtype=np.int64).reshape(-1)
+Vsk = np.asarray(Vsk, dtype=np.float64)[skull_tri_indices].copy()
+tsk = np.asarray(tsk, dtype=np.float64)[skull_tri_indices].copy()
+colsk = np.asarray(colsk, dtype=np.int64)[skull_tri_indices].copy()
+Fsk = np.arange(len(Vsk), dtype=np.uint32).reshape(-1, 3)
 nsk = normals_of(Vsk, Fsk)
 PATCH = (0.50, 0.45, 0.02, 0.02)   # временная палитра затылка; единый атлас кожи — следующий этап
 uvsk = np.zeros((len(Vsk), 2), np.float32)
@@ -232,6 +239,22 @@ uvsk[:, 1] = PATCH[1] + (tsk - 0.5) * PATCH[3]
 w_sk = np.zeros(len(Vsk))
 Jsk, Wsk = skin_head_jaw(w_sk)
 parts.append(("SkullBack", prim(Vsk, Fsk, uvsk, nsk, Jsk, Wsk, 0, np.zeros((M, len(Vsk), 3)))))
+
+# 7. Уши: объёмные low-poly раковины привязаны к реальной ширине лицевого скана.
+Ve, Fe, Fme = ag.build_ears(V, rim, sides=10)
+for ear_material, ear_name in ((3, "Ears"), (10, "EarConcha")):
+    selected = Fe[Fme == ear_material]
+    if not len(selected):
+        continue
+    ear_source = selected.reshape(-1)
+    Ve_flat = np.asarray(Ve, dtype=np.float64)[ear_source].copy()
+    Fe_flat = np.arange(len(Ve_flat), dtype=np.uint32).reshape(-1, 3)
+    Ne_flat = normals_of(Ve_flat, Fe_flat)
+    Je, We = skin_head_jaw(np.zeros(len(Ve_flat), dtype=np.float64))
+    parts.append((ear_name, prim(
+        Ve_flat, Fe_flat, np.full((len(Ve_flat), 2), 0.5, np.float32),
+        Ne_flat, Je, We, ear_material, np.zeros((M, len(Ve_flat), 3))
+    )))
 
 # 6. Волосы: оболочка проецируется на FaceSkin + SkullBack и смещается наружу.
 Vh, Fh = ag.build_hair(head_front=(V, tris), head_back=(Vsk, Fsk))
@@ -250,62 +273,68 @@ NECK_RINGS = [
     (-10.0, -0.9, 5.05, 4.65),
     (-13.0, -0.4, 5.50, 5.00),
 ]
-Vnk, Fnk, ynk = ag.build_neck(NECK_RINGS, sides=24)
+Vnk, Fnk, ynk = ag.build_neck(NECK_RINGS, sides=16, cap_bottom=True)
 nnk = normals_of(Vnk, Fnk)
 w_head_nk = ag.smoothstep(-11.0, -3.0, ynk)
 Jnk = np.zeros((len(Vnk), 4), np.uint8); Jnk[:, 0] = 0; Jnk[:, 1] = 1   # neck=0, head=1
 Wnk = np.zeros((len(Vnk), 4), np.float32); Wnk[:, 0] = (1.0 - w_head_nk).astype(np.float32); Wnk[:, 1] = w_head_nk.astype(np.float32)
 uvnk = np.zeros((len(Vnk), 2), np.float32)
-ang_col = np.tile(np.arange(24) / 24.0, len(NECK_RINGS))
+ang_col = np.tile(np.arange(16) / 16.0, len(NECK_RINGS) + 1)[:len(Vnk)]
 uvnk[:, 0] = PATCH[0] + (ang_col - 0.5) * PATCH[2]
 ty = (ynk - ynk.min()) / (ynk.max() - ynk.min())
 uvnk[:, 1] = PATCH[1] + (ty - 0.5) * PATCH[3]
 parts.append(("Neck", prim(Vnk, Fnk, uvnk, nnk, Jnk, Wnk, 0, np.zeros((M, len(Vnk), 3)))))
 
-# 9. Тело: параметрические лофты + отдельные low-poly кисти.
-body = bm.build_body(params=BODY_PARAMS)
-hands = hg.build_hands(BODY_PARAMS)
-Vb = np.vstack([body["V"], hands["V"]]).astype(np.float64)
-hand_offset = len(body["V"])
-Fb = np.vstack([body["F"], hands["F"] + hand_offset]).astype(np.int64)
-Fmb = np.concatenate([body["Fmat"], hands["Fmat"]]).astype(np.int64)
-Vb, Fb, Fmb = bm.connected_cleanup(Vb, Fb, Fmb, min_area=0.15)
-print("body loft cleanup:", len(Vb), "verts,", len(Fb), "triangles")
-body_triangle_count = int(len(Fb))
-
-# Весы рассчитываются на общей индексированной геометрии до triangle-soup
-# экспорта. Это сохраняет сглаживание по рёбрам, а нормали ниже делаются
-# плоскими для намеренно гранёного PS2-вида.
-Jb_all, Wb_all = br.skin_weights(
-    Vb, body["params"], joint_offset=5, faces=Fb, smoothing_iterations=12
-)
 body_prims = []
-MAT_MAP = {bm.MAT_SKIN: 3, bm.MAT_SHIRT: 7, bm.MAT_PANTS: 8, bm.MAT_SHOES: 9}
-for mi, matidx in MAT_MAP.items():
-    selected_faces = Fb[Fmb == mi]
-    if not len(selected_faces):
-        continue
-    source_indices = selected_faces.reshape(-1)
-    Pb = Vb[source_indices]
-    Jb, Wb = Jb_all[source_indices], Wb_all[source_indices]
-    F2 = np.arange(len(Pb), dtype=np.uint32).reshape(-1, 3)
-
-    tri = Pb[F2]
-    face_normals = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
-    face_normals /= np.maximum(np.linalg.norm(face_normals, axis=1, keepdims=True), 1e-12)
-    Nb = np.repeat(face_normals, 3, axis=0)
-
-    P = (Pb * SCALE).astype(np.float32)
-    body_prims.append({
-        "attributes": {
-            "POSITION": B.acc(np.ascontiguousarray(P), 5126, "VEC3", len(P), minmax=True, target=ARRAY_BUFFER),
-            "NORMAL": B.acc(np.ascontiguousarray(Nb.astype(np.float32)), 5126, "VEC3", len(P), target=ARRAY_BUFFER),
-            "JOINTS_0": B.acc(np.ascontiguousarray(Jb), 5121, "VEC4", len(P), target=ARRAY_BUFFER),
-            "WEIGHTS_0": B.acc(np.ascontiguousarray(Wb), 5126, "VEC4", len(P), target=ARRAY_BUFFER),
-        },
-        "indices": B.acc(np.ascontiguousarray(F2.reshape(-1)), 5125, "SCALAR", len(F2) * 3, target=ELEMENT_ARRAY_BUFFER),
-        "material": matidx,
-    })
+body_triangle_count = 0
+if not HEAD_ONLY:
+    # 9. Тело: параметрические лофты + отдельные low-poly кисти.
+    body = bm.build_body(params=BODY_PARAMS)
+    hands = hg.build_hands(BODY_PARAMS)
+    Vb = np.vstack([body["V"], hands["V"]]).astype(np.float64)
+    hand_offset = len(body["V"])
+    Fb = np.vstack([body["F"], hands["F"] + hand_offset]).astype(np.int64)
+    Fmb = np.concatenate([body["Fmat"], hands["Fmat"]]).astype(np.int64)
+    Vb, Fb, Fmb = bm.connected_cleanup(Vb, Fb, Fmb, min_area=0.15)
+    print("body loft cleanup:", len(Vb), "verts,", len(Fb), "triangles")
+    body_triangle_count = int(len(Fb))
+    
+    # Весы рассчитываются на общей индексированной геометрии до triangle-soup
+    # экспорта. Это сохраняет сглаживание по рёбрам, а нормали ниже делаются
+    # плоскими для намеренно гранёного PS2-вида.
+    Jb_all, Wb_all = br.skin_weights(
+        Vb, body["params"], joint_offset=5, faces=Fb, smoothing_iterations=12
+    )
+    body_prims = []
+    MAT_MAP = {bm.MAT_SKIN: 3, bm.MAT_SHIRT: 7, bm.MAT_PANTS: 8, bm.MAT_SHOES: 9}
+    for mi, matidx in MAT_MAP.items():
+        selected_faces = Fb[Fmb == mi]
+        if not len(selected_faces):
+            continue
+        source_indices = selected_faces.reshape(-1)
+        Pb = Vb[source_indices]
+        Jb, Wb = Jb_all[source_indices], Wb_all[source_indices]
+        F2 = np.arange(len(Pb), dtype=np.uint32).reshape(-1, 3)
+    
+        tri = Pb[F2]
+        face_normals = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+        face_normals /= np.maximum(np.linalg.norm(face_normals, axis=1, keepdims=True), 1e-12)
+        Nb = np.repeat(face_normals, 3, axis=0)
+    
+        P = (Pb * SCALE).astype(np.float32)
+        body_prims.append({
+            "attributes": {
+                "POSITION": B.acc(np.ascontiguousarray(P), 5126, "VEC3", len(P), minmax=True, target=ARRAY_BUFFER),
+                "NORMAL": B.acc(np.ascontiguousarray(Nb.astype(np.float32)), 5126, "VEC3", len(P), target=ARRAY_BUFFER),
+                "JOINTS_0": B.acc(np.ascontiguousarray(Jb), 5121, "VEC4", len(P), target=ARRAY_BUFFER),
+                "WEIGHTS_0": B.acc(np.ascontiguousarray(Wb), 5126, "VEC4", len(P), target=ARRAY_BUFFER),
+            },
+            "indices": B.acc(np.ascontiguousarray(F2.reshape(-1)), 5125, "SCALAR", len(F2) * 3, target=ELEMENT_ARRAY_BUFFER),
+            "material": matidx,
+        })
+    
+else:
+    print("AVATAR_HEAD_ONLY=1: body mesh is omitted; face, ears, hair, skull and neck remain visible.")
 
 # ---------- скелет ----------
 joints_world = [neck_pivot, head_pivot, jaw_pivot, eye_cL, eye_cR] + [
@@ -423,8 +452,9 @@ nodes = [
     {"name": "Jaw", "translation": rel_m(jaw_pivot, head_pivot)},
     {"name": "LeftEye", "translation": rel_m(eye_cL, head_pivot)},
     {"name": "RightEye", "translation": rel_m(eye_cR, head_pivot)},
-    {"name": "Body", "mesh": 1, "skin": 0},
 ]
+if not HEAD_ONLY:
+    nodes.append({"name": "Body", "mesh": 1, "skin": 0})
 # Hips — корень humanoid-скелета. Шея и голова остаются теми же узлами,
 # но теперь являются потомками Chest, а не корнем всего скелета.
 body_joint_nodes, _ = br.append_nodes(
@@ -439,19 +469,19 @@ skin_joint_nodes = [1, 2, 3, 4, 5] + body_joint_nodes
 gltf = {
     "asset": {"version": "2.0", "generator": "Multitool face-scan avatar v3 (face scan + morphs + faceted low-poly loft body + articulated hands)"},
     "scene": 0,
-    "scenes": [{"name": "Scene", "nodes": [0, 6, body_joint_nodes[0]]}],
+    "scenes": [{"name": "Scene", "nodes": [0] + ([] if HEAD_ONLY else [6]) + [body_joint_nodes[0]]}],
     "nodes": nodes,
     "skins": [{"name": "CharacterSkeleton", "joints": skin_joint_nodes, "inverseBindMatrices": ibm_acc, "skeleton": body_joint_nodes[0]}],
-    "meshes": [{
+    "meshes": ([{
         "name": "FaceHead",
         "primitives": [p for _, p in parts],
         "weights": [0.0] * M,
-        "extras": {"targetNames": names, "morphCount": M, "clips": clip_names},
-    }, {
+        "extras": {"targetNames": names, "morphCount": M, "clips": clip_names, "headOnly": bool(HEAD_ONLY)},
+    }] + ([] if HEAD_ONLY else [{
         "name": "BodyMesh",
         "primitives": body_prims,
         "extras": {"description": "Faceted low-poly loft body, separate cuffs/sleeves, pants, shoes and articulated hand meshes", "triangleCount": body_triangle_count, "generator": "body_mesh.py + hand_geo.py"},
-    }],
+    }])) ,
     "materials": [
         {"name": "FaceSkin", "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}, "baseColorFactor": [1, 1, 1, 1], "metallicFactor": 0.0, "roughnessFactor": 0.62}, "doubleSided": True},
         {"name": "Eye", "pbrMetallicRoughness": {"baseColorTexture": {"index": 1}, "baseColorFactor": [0.92, 0.92, 0.92, 1], "metallicFactor": 0.0, "roughnessFactor": 0.38}},
@@ -463,6 +493,7 @@ gltf = {
         {"name": "Shirt", "pbrMetallicRoughness": {"baseColorFactor": [0.43, 0.44, 0.46, 1.0], "metallicFactor": 0.0, "roughnessFactor": 0.85}},
         {"name": "Pants", "pbrMetallicRoughness": {"baseColorFactor": [0.10, 0.105, 0.13, 1.0], "metallicFactor": 0.0, "roughnessFactor": 0.88}},
         {"name": "Shoes", "pbrMetallicRoughness": {"baseColorFactor": [0.18, 0.18, 0.19, 1.0], "metallicFactor": 0.0, "roughnessFactor": 0.7}},
+        {"name": "EarConcha", "pbrMetallicRoughness": {"baseColorFactor": [0.48, 0.30, 0.30, 1.0], "metallicFactor": 0.0, "roughnessFactor": 0.82}},
     ],
     "textures": [{"sampler": 0, "source": 0}, {"sampler": 0, "source": 1}],
     "samplers": [{"magFilter": 9729, "minFilter": 9987, "wrapS": 33071, "wrapT": 33071}],
@@ -494,6 +525,11 @@ data_now = bytes(B.data)
 print("prims:", [nm for nm, _ in parts], "| body prims:", len(body_prims), "| clips:", clip_names)
 OUT_DIR = os.environ.get("AVATAR_OUT_DIR") or DATA_DIR
 os.makedirs(OUT_DIR, exist_ok=True)
-write_glb(os.path.join(OUT_DIR, "avatar_animated.glb"), dict(gltf, animations=clips), data_now)
-write_glb(os.path.join(OUT_DIR, "avatar_rigged.glb"), gltf, data_now)
+if HEAD_ONLY:
+    animated_name, rigged_name = "avatar_head_animated.glb", "avatar_head_rigged.glb"
+else:
+    animated_name, rigged_name = "avatar_animated.glb", "avatar_rigged.glb"
+write_glb(os.path.join(OUT_DIR, animated_name), dict(gltf, animations=clips), data_now)
+write_glb(os.path.join(OUT_DIR, rigged_name), gltf, data_now)
+print("head-only mode:" if HEAD_ONLY else "full avatar mode:", "outputs", animated_name, "and", rigged_name)
 print("done")
