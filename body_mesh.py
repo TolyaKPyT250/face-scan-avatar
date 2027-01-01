@@ -12,10 +12,10 @@ import character_spec as cs
 MAT_SKIN, MAT_SHIRT, MAT_PANTS, MAT_SHOES = 0, 1, 2, 3
 MAT_NAMES = ["BodySkin", "Shirt", "Pants", "Shoes"]
 MAT_COLORS = [
-    (0.78, 0.59, 0.49),
+    (0.76, 0.57, 0.55),
     (0.37, 0.39, 0.42),
-    (0.07, 0.075, 0.09),
-    (0.045, 0.05, 0.06),
+    (0.10, 0.105, 0.13),
+    (0.18, 0.18, 0.19),
 ]
 
 
