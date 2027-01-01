@@ -288,10 +288,13 @@ def build_body(params=None, step=None, bounds=None):
             (along(elbow, wrist, 0.88), 2.5 * arm_scale, 2.35 * arm_scale),
             (wrist, 2.25 * arm_scale, 2.15 * arm_scale),
         ]
+        arm_vertex_start = len(builder.vertices)
         builder.path_loft(arm_sections, MAT_SKIN, sides=10, power=2.65,
                           cap_start=True, cap_end=False)
+        wrist_ring_start = arm_vertex_start + (len(arm_sections) - 1) * 10
         forearm_wrist_rings.append(
-            np.asarray(builder.vertices[-10:], dtype=np.float64).copy()
+            np.asarray(builder.vertices[wrist_ring_start:wrist_ring_start + 10],
+                       dtype=np.float64).copy()
         )
 
         # The sleeve's first ring is closed and buried under the deltoid bridge;
