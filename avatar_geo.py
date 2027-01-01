@@ -357,6 +357,21 @@ def build_skull_back(V, rim, center=(0.0, -0.6, 0.6), radii=(7.8, 10.2, 10.0), n
 
 
 # ------------------------------------------------------------------ шея
+def neck_ao_colors(vertices, rings, strength=0.16, center_y=-4.25, sigma=1.05):
+    """Return subtle linear vertex-colour multipliers for the under-jaw neck shadow."""
+    points = np.asarray(vertices, dtype=np.float64)
+    profile = np.asarray(rings, dtype=np.float64)
+    if points.ndim != 2 or points.shape[1] != 3 or profile.ndim != 2 or profile.shape[1] != 4:
+        raise ValueError("Expected neck vertices (N,3) and ring profile (R,4)")
+    ys = points[:, 1]
+    rz = np.interp(ys, profile[::-1, 0], profile[::-1, 3])
+    zc = np.interp(ys, profile[::-1, 0], profile[::-1, 1])
+    frontness = np.clip((points[:, 2] - zc) / np.maximum(rz, 1e-8), 0.0, 1.0)
+    underjaw = np.exp(-0.5 * ((ys - float(center_y)) / max(float(sigma), 1e-6)) ** 2)
+    shade = np.clip(1.0 - float(strength) * frontness * underjaw, 0.78, 1.0)
+    return np.column_stack([shade, shade, shade, np.ones(len(points))]).astype(np.float32)
+
+
 def build_neck(rings, sides=24, cap_bottom=True):
     """rings: список (y, zc, rx, rz) сверху вниз. Возвращает V, F, y."""
     R = len(rings)
