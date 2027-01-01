@@ -71,12 +71,12 @@ Run with the user's Python 3.11 environment and private face profile:
 
 ```powershell
 $env:AVATAR_HEAD_ONLY = "1"
-$env:AVATAR_OUT_DIR = "D:\\face-scan-ps2\\avatar_head_out"
+$env:AVATAR_OUT_DIR = "D:\face-scan-ps2\avatar_head_out"
 
 python -m unittest -v test_body_rig test_body_mesh
 python build_avatar.py
-python verify_glb.py --animated "$env:AVATAR_OUT_DIR\\avatar_head_animated.glb" --rigged "$env:AVATAR_OUT_DIR\\avatar_head_rigged.glb"
-python export_blender.py -- "$env:AVATAR_OUT_DIR\\avatar_head_rigged.glb" "$env:AVATAR_OUT_DIR"
+python verify_glb.py --animated "$env:AVATAR_OUT_DIR\avatar_head_animated.glb" --rigged "$env:AVATAR_OUT_DIR\avatar_head_rigged.glb"
+python export_blender.py -- "$env:AVATAR_OUT_DIR\avatar_head_rigged.glb" "$env:AVATAR_OUT_DIR"
 ```
 
 Check front, 3/4, profile, rear and close-ups:
