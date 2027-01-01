@@ -169,6 +169,26 @@ def skin_head_jaw(wj):
 # ---------- петли границ лица ----------
 rim, hole, eyes = ag.get_loops(tris)
 print("loops: rim", len(rim), "hole", len(hole), "eyes", [len(e) for e in eyes])
+
+# Match the non-photographic head surfaces to the median skin colour sampled
+# from the cheek/temple portion of this exact FaceSkin boundary.
+face_tex_file = "face_albedo_v2.png" if os.path.exists(os.path.join(DATA_DIR, "face_albedo_v2.png")) else "face_albedo.png"
+face_tex = open(os.path.join(DATA_DIR, face_tex_file), "rb").read()
+face_tex_pixels = cv2.imdecode(np.frombuffer(face_tex, dtype=np.uint8), cv2.IMREAD_COLOR)
+if face_tex_pixels is None:
+    raise RuntimeError("Could not decode the FaceSkin albedo texture")
+rim_y = V[rim, 1]
+rim_h = max(float(rim_y.max() - rim_y.min()), 1e-6)
+skin_band = (rim_y >= rim_y.min() + 0.22 * rim_h) & (rim_y <= rim_y.min() + 0.78 * rim_h)
+skin_uv = uv[rim][skin_band]
+if len(skin_uv) < 8:
+    skin_uv = uv[rim]
+tex_h, tex_w = face_tex_pixels.shape[:2]
+skin_x = np.clip(np.rint(skin_uv[:, 0] * (tex_w - 1)).astype(np.int64), 0, tex_w - 1)
+skin_y = np.clip(np.rint((1.0 - skin_uv[:, 1]) * (tex_h - 1)).astype(np.int64), 0, tex_h - 1)
+skin_samples = face_tex_pixels[skin_y, skin_x][:, ::-1].astype(np.float64) / 255.0
+HEAD_SKIN_COLOR = np.clip(np.median(skin_samples, axis=0), 0.18, 0.95)
+print("head shell skin tone sampled from FaceSkin rim:", np.round(HEAD_SKIN_COLOR, 3).tolist())
 w0_hole = wfix[hole]
 
 # ---------- части ----------
@@ -232,17 +252,14 @@ tsk = np.asarray(tsk, dtype=np.float64)[skull_tri_indices].copy()
 colsk = np.asarray(colsk, dtype=np.int64)[skull_tri_indices].copy()
 Fsk = np.arange(len(Vsk), dtype=np.uint32).reshape(-1, 3)
 nsk = normals_of(Vsk, Fsk)
-PATCH = (0.50, 0.45, 0.02, 0.02)   # временная палитра затылка; единый атлас кожи — следующий этап
-uvsk = np.zeros((len(Vsk), 2), np.float32)
-uvsk[:, 0] = PATCH[0] + (colsk / ncol - 0.5) * PATCH[2]
-uvsk[:, 1] = PATCH[1] + (tsk - 0.5) * PATCH[3]
+uvsk = np.full((len(Vsk), 2), 0.5, dtype=np.float32)
 w_sk = np.zeros(len(Vsk))
 Jsk, Wsk = skin_head_jaw(w_sk)
-parts.append(("SkullBack", prim(Vsk, Fsk, uvsk, nsk, Jsk, Wsk, 0, np.zeros((M, len(Vsk), 3)))))
+parts.append(("SkullBack", prim(Vsk, Fsk, uvsk, nsk, Jsk, Wsk, 11, np.zeros((M, len(Vsk), 3)))))
 
 # 7. Уши: объёмные low-poly раковины привязаны к реальной ширине лицевого скана.
 Ve, Fe, Fme = ag.build_ears(V, rim, sides=10)
-for ear_material, ear_name in ((3, "Ears"), (10, "EarConcha")):
+for ear_material, ear_name, output_material in ((3, "Ears", 11), (10, "EarConcha", 10)):
     selected = Fe[Fme == ear_material]
     if not len(selected):
         continue
@@ -253,7 +270,7 @@ for ear_material, ear_name in ((3, "Ears"), (10, "EarConcha")):
     Je, We = skin_head_jaw(np.zeros(len(Ve_flat), dtype=np.float64))
     parts.append((ear_name, prim(
         Ve_flat, Fe_flat, np.full((len(Ve_flat), 2), 0.5, np.float32),
-        Ne_flat, Je, We, ear_material, np.zeros((M, len(Ve_flat), 3))
+        Ne_flat, Je, We, output_material, np.zeros((M, len(Ve_flat), 3))
     )))
 
 # 6. Волосы: оболочка проецируется на FaceSkin + SkullBack и смещается наружу.
@@ -278,12 +295,8 @@ nnk = normals_of(Vnk, Fnk)
 w_head_nk = ag.smoothstep(-11.0, -3.0, ynk)
 Jnk = np.zeros((len(Vnk), 4), np.uint8); Jnk[:, 0] = 0; Jnk[:, 1] = 1   # neck=0, head=1
 Wnk = np.zeros((len(Vnk), 4), np.float32); Wnk[:, 0] = (1.0 - w_head_nk).astype(np.float32); Wnk[:, 1] = w_head_nk.astype(np.float32)
-uvnk = np.zeros((len(Vnk), 2), np.float32)
-ang_col = np.tile(np.arange(16) / 16.0, len(NECK_RINGS) + 1)[:len(Vnk)]
-uvnk[:, 0] = PATCH[0] + (ang_col - 0.5) * PATCH[2]
-ty = (ynk - ynk.min()) / (ynk.max() - ynk.min())
-uvnk[:, 1] = PATCH[1] + (ty - 0.5) * PATCH[3]
-parts.append(("Neck", prim(Vnk, Fnk, uvnk, nnk, Jnk, Wnk, 0, np.zeros((M, len(Vnk), 3)))))
+uvnk = np.full((len(Vnk), 2), 0.5, dtype=np.float32)
+parts.append(("Neck", prim(Vnk, Fnk, uvnk, nnk, Jnk, Wnk, 11, np.zeros((M, len(Vnk), 3)))))
 
 body_prims = []
 body_triangle_count = 0
@@ -352,8 +365,6 @@ def rel_m(p, parent):
     return [float(x) for x in ((p - parent) * SCALE)]
 
 
-face_tex_file = "face_albedo_v2.png" if os.path.exists(os.path.join(DATA_DIR, "face_albedo_v2.png")) else "face_albedo.png"
-face_tex = open(os.path.join(DATA_DIR, face_tex_file), "rb").read()
 eye_tex = open(os.path.join(DATA_DIR, "eye_albedo.png"), "rb").read()
 fv_face = B.view(face_tex); fv_eye = B.view(eye_tex)
 
@@ -494,6 +505,7 @@ gltf = {
         {"name": "Pants", "pbrMetallicRoughness": {"baseColorFactor": [0.10, 0.105, 0.13, 1.0], "metallicFactor": 0.0, "roughnessFactor": 0.88}},
         {"name": "Shoes", "pbrMetallicRoughness": {"baseColorFactor": [0.18, 0.18, 0.19, 1.0], "metallicFactor": 0.0, "roughnessFactor": 0.7}},
         {"name": "EarConcha", "pbrMetallicRoughness": {"baseColorFactor": [0.48, 0.30, 0.30, 1.0], "metallicFactor": 0.0, "roughnessFactor": 0.82}},
+        {"name": "HeadSkin", "pbrMetallicRoughness": {"baseColorFactor": [float(HEAD_SKIN_COLOR[0]), float(HEAD_SKIN_COLOR[1]), float(HEAD_SKIN_COLOR[2]), 1.0], "metallicFactor": 0.0, "roughnessFactor": 0.68}},
     ],
     "textures": [{"sampler": 0, "source": 0}, {"sampler": 0, "source": 1}],
     "samplers": [{"magFilter": 9729, "minFilter": 9987, "wrapS": 33071, "wrapT": 33071}],
