@@ -29,7 +29,7 @@ def bone_specs(params=None):
             (f"{label}Hand", f"{label}LowerArm", tuple(joints["wrist"])),
         ])
 
-        hand = cs.hand_layout(joints["wrist"], side)
+        hand = cs.hand_layout(joints["wrist"], side, joints["elbow"])
         for digit in hand["fingers"]:
             n0 = f"{label}{digit['name']}Proximal"
             n1 = f"{label}{digit['name']}Intermediate"
