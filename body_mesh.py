@@ -206,7 +206,8 @@ def build_body(params=None, step=None, bounds=None):
     # Shirt torso: angular sections define chest, waist and hem. Shoulders are
     # a continuous sloped silhouette, not a row of spherical shoulder blobs.
     shirt_sections = [
-        (-13.0, 0.0, -0.7, 5.25, 4.65),
+        # Broad upper ring overlaps the collar and fully hides the lower neck.
+        (-13.0, 0.0, -0.55, 5.95, 5.35),
         (-14.5, 0.0, -0.65, 7.6, 5.5),
         (-17.0, 0.0, -0.45, 12.0, 6.7),
         (-19.5, 0.0, -0.15, 15.1, 8.0),
@@ -227,11 +228,13 @@ def build_body(params=None, step=None, bounds=None):
 
     # A compact folded collar sits around the base of the neck.
     collar_sections = [
-        (-11.6, 0.0, -0.7, 5.35, 4.85),
-        (-12.0, 0.0, -0.7, 5.7, 5.05),
-        (-12.65, 0.0, -0.7, 5.55, 4.95),
-        (-13.2, 0.0, -0.7, 5.15, 4.65),
+        (-11.2, 0.0, -0.55, 5.95, 5.35),
+        (-11.8, 0.0, -0.55, 6.15, 5.55),
+        (-12.7, 0.0, -0.55, 6.15, 5.55),
+        (-13.7, 0.0, -0.55, 6.05, 5.45),
     ]
+    # The upper opening sits outside the neck; the lower edge is buried 0.7 cm
+    # inside the shirt torso so neither an open tube nor the neck seam is visible.
     builder.vertical_loft(collar_sections, MAT_SHIRT, sides=16, power=2.7,
                           cap_top=False, cap_bottom=False)
 
@@ -250,16 +253,32 @@ def build_body(params=None, step=None, bounds=None):
     def along(a, b, t):
         return a * (1.0 - t) + b * t
 
-    # Arms are individual lofts with an actual elbow profile; sleeves form a
-    # second overlapping tube and end in a raised cuff loop.
+    # Arms are individual lofts with an actual elbow profile. The shirt gets a
+    # clavicle-to-deltoid bridge: its medial rings are buried in the torso and
+    # its outer rings are weighted into the upper arm, like a low-poly deltoid
+    # helper surface rather than a loose spherical shoulder cap.
+    shoulder_bridge_ranges = []
     for side in (1.0, -1.0):
         joints = cs.limb_joints(p, side)
         shoulder, elbow, wrist = joints["shoulder"], joints["elbow"], joints["wrist"]
 
+        bridge_start = len(builder.vertices)
+        bridge_sections = [
+            (np.array([side * 7.8, -18.2, -0.35], dtype=np.float64), 2.65, 3.65),
+            (np.array([side * 10.7, -18.45, -0.22], dtype=np.float64), 3.25, 4.15),
+            (np.array([side * 13.6, -18.8, -0.08], dtype=np.float64), 3.85, 4.35),
+            (shoulder.copy(), 4.05, 4.15),
+        ]
+        builder.path_loft(bridge_sections, MAT_SHIRT, sides=10, power=3.0,
+                          cap_start=True, cap_end=True)
+        shoulder_bridge_ranges.append((bridge_start, len(builder.vertices)))
+
+        # Skin arm begins below the shirt's shoulder bridge. Its endpoint at
+        # the wrist is intentionally open so the hand can share the same ring.
         arm_sections = [
-            (shoulder + np.array([0.0, 1.4, 0.0]), 4.7 * arm_scale + 0.35 * muscle, 4.25 * arm_scale),
-            (along(shoulder, elbow, 0.12), 4.55 * arm_scale + 0.2 * muscle, 4.0 * arm_scale),
-            (along(shoulder, elbow, 0.28), 4.05 * arm_scale + 0.25 * muscle, 3.7 * arm_scale),
+            (shoulder + np.array([0.0, -1.0, 0.0]), 4.25 * arm_scale, 3.95 * arm_scale),
+            (along(shoulder, elbow, 0.12), 4.25 * arm_scale, 3.85 * arm_scale),
+            (along(shoulder, elbow, 0.28), 4.05 * arm_scale + 0.15 * muscle, 3.7 * arm_scale),
             (along(shoulder, elbow, 0.46), 3.55 * arm_scale + 0.15 * muscle, 3.35 * arm_scale),
             (elbow, 3.35 * arm_scale, 3.15 * arm_scale),
             (along(elbow, wrist, 0.18), 3.25 * arm_scale, 3.05 * arm_scale),
@@ -268,21 +287,24 @@ def build_body(params=None, step=None, bounds=None):
             (along(elbow, wrist, 0.88), 2.5 * arm_scale, 2.35 * arm_scale),
             (wrist, 2.25 * arm_scale, 2.15 * arm_scale),
         ]
-        builder.path_loft(arm_sections, MAT_SKIN, sides=10, power=2.65)
+        builder.path_loft(arm_sections, MAT_SKIN, sides=10, power=2.65,
+                          cap_start=True, cap_end=False)
 
+        # The sleeve's first ring is closed and buried under the deltoid bridge;
+        # the lower cuff remains open over the exposed forearm.
         cuff_center = along(shoulder, elbow, 0.57)
         sleeve_sections = [
-            (shoulder + np.array([0.0, 0.8, 0.0]), 5.05, 4.65),
-            (along(shoulder, elbow, 0.16), 4.9, 4.45),
-            (along(shoulder, elbow, 0.32), 4.65, 4.2),
-            (along(shoulder, elbow, 0.45), 4.35, 4.0),
-            (along(shoulder, elbow, 0.51), 4.15, 3.8),
+            (shoulder + np.array([0.0, -0.10, 0.0]), 4.85, 4.45),
+            (along(shoulder, elbow, 0.10), 4.85, 4.45),
+            (along(shoulder, elbow, 0.26), 4.65, 4.2),
+            (along(shoulder, elbow, 0.42), 4.35, 4.0),
+            (along(shoulder, elbow, 0.50), 4.15, 3.8),
             (cuff_center, 3.95, 3.65),
             (along(shoulder, elbow, 0.60), 4.25, 3.95),
             (along(shoulder, elbow, 0.63), 3.8, 3.55),
         ]
         builder.path_loft(sleeve_sections, MAT_SHIRT, sides=10, power=2.8,
-                          cap_start=False, cap_end=False)
+                          cap_start=True, cap_end=False)
 
     # Trousers have separate thigh, knee, calf and ankle sections.
     for side in (1.0, -1.0):
@@ -323,7 +345,14 @@ def build_body(params=None, step=None, bounds=None):
         ]
         builder.vertical_loft(shoe_sections, MAT_SHOES, sides=12, power=3.4)
 
-    return builder.finish(p)
+    result = builder.finish(p)
+    result["parts"] = {
+        "shoulder_bridge": [
+            np.arange(start, end, dtype=np.int64)
+            for start, end in shoulder_bridge_ranges
+        ]
+    }
+    return result
 
 
 def connected_cleanup(V, F, Fmat, min_area=0.15):
