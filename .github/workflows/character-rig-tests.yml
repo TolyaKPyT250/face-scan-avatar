@@ -19,6 +19,6 @@ jobs:
       - name: Install geometry test dependencies
         run: python -m pip install --upgrade numpy scikit-image
       - name: Compile changed Python modules
-        run: python -m py_compile character_spec.py body_rig.py gen_body2.py avatar_geo.py build_avatar.py verify_glb.py test_body_rig.py test_body_mesh.py
+        run: python -m py_compile character_spec.py body_rig.py gen_body2.py body_mesh.py hand_geo.py avatar_geo.py build_avatar.py verify_glb.py test_body_rig.py test_body_mesh.py
       - name: Run body mesh and rig tests
         run: python -m unittest -v test_body_rig test_body_mesh
