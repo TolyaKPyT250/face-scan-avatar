@@ -101,12 +101,11 @@ def ellipsoid(cx, cy, cz, rx, ry, rz, n_az=24, n_lat=10):
 
 # ------------------------------------------------------------------ уши
 def _ear_shell(side, anchor, sides=10):
-    """Faceted auricle volume lofted sideways from the scanned facial boundary."""
+    """Build one mirrored low-poly auricle with a raised helix and recessed concha."""
     side = 1.0 if float(side) >= 0.0 else -1.0
     anchor = np.asarray(anchor, dtype=np.float64)
     cy = float(anchor[1] - 0.12)
     cz = float(anchor[2] - 0.38)
-    # First ring is deliberately buried in the facial/skull silhouette.
     stations = [
         (-0.42, 1.18, 0.58, -0.02, 0.02),
         (0.18, 1.85, 0.78, 0.05, 0.04),
@@ -124,18 +123,24 @@ def _ear_shell(side, anchor, sides=10):
             ca, sa = np.cos(a), np.sin(a)
             sy = np.sign(ca) * np.abs(ca) ** (2.0 / 2.5)
             sz = np.sign(sa) * np.abs(sa) ** (2.0 / 2.5)
-            ring.append([center[0], center[1] + ry * sy, center[2] + rz * sz])
+            # Tilt the upper helix slightly backwards and the whole auricle outward.
+            z = center[2] + rz * sz - 0.22 * sy - side * 0.10 * dx
+            ring.append([center[0], center[1] + ry * sy, z])
         rings.append(np.asarray(ring, dtype=np.float64))
 
     vertices = np.vstack(rings).tolist()
-    faces = []
+    faces, materials = [], []
 
-    def orient(tri, radial):
-        p0, p1, p2 = (np.asarray(vertices[k], dtype=np.float64) for k in tri)
-        if float(np.dot(np.cross(p1 - p0, p2 - p0), radial)) < 0.0:
-            tri[1], tri[2] = tri[2], tri[1]
-        return tri
+    def add_face(tri, material, radial=None):
+        tri = list(tri)
+        if radial is not None:
+            p0, p1, p2 = (np.asarray(vertices[k], dtype=np.float64) for k in tri)
+            if float(np.dot(np.cross(p1 - p0, p2 - p0), radial)) < 0.0:
+                tri[1], tri[2] = tri[2], tri[1]
+        faces.append(tri)
+        materials.append(int(material))
 
+    # Outer auricle wall.
     for k in range(len(rings) - 1):
         for j in range(sides):
             j2 = (j + 1) % sides
@@ -146,33 +151,70 @@ def _ear_shell(side, anchor, sides=10):
             ])
             a = k * sides
             b = (k + 1) * sides
-            faces.append(orient([a + j, a + j2, b + j], radial))
-            faces.append(orient([a + j2, b + j2, b + j], radial))
+            add_face([a + j, a + j2, b + j], 3, radial)
+            add_face([a + j2, b + j2, b + j], 3, radial)
 
-    # Close both ends so the ears remain valid volumes from every camera angle.
-    for ring_index, direction in ((0, -side), (len(rings) - 1, side)):
-        center_index = len(vertices)
-        center = np.mean(rings[ring_index], axis=0)
-        vertices.append(center.tolist())
-        ring_base = ring_index * sides
-        for j in range(sides):
-            j2 = (j + 1) % sides
-            tri = [center_index, ring_base + j, ring_base + j2]
-            p0, p1, p2 = (np.asarray(vertices[k], dtype=np.float64) for k in tri)
-            normal = np.cross(p1 - p0, p2 - p0)
-            if float(np.dot(normal, np.array([direction, 0.0, 0.0]))) < 0.0:
-                tri[1], tri[2] = tri[2], tri[1]
-            faces.append(tri)
+    # Inset the attachment end into the scanned face/skull surface.
+    attach_center = len(vertices)
+    vertices.append(np.mean(rings[0], axis=0).tolist())
+    for j in range(sides):
+        j2 = (j + 1) % sides
+        add_face([attach_center, j2, j], 3, np.array([-side, 0.0, 0.0]))
 
-    return np.asarray(vertices, dtype=np.float64), np.asarray(faces, dtype=np.int64), centers[-1]
+    # Replace the exposed outer cap with a continuous helix rim and a recessed basin.
+    outer_base = (len(rings) - 1) * sides
+    outer_ring = rings[-1]
+    center_yz = np.mean(outer_ring[:, 1:3], axis=0)
+    outer_x = float(np.mean(outer_ring[:, 0]))
+    ridge_start = len(vertices)
+    inset_start = ridge_start + sides
+    for j in range(sides):
+        p = outer_ring[j]
+        radial_yz = p[1:3] - center_yz
+        ridge = np.array([
+            outer_x + side * 0.07,
+            center_yz[0] + radial_yz[0] * 0.82,
+            center_yz[1] + radial_yz[1] * 0.82,
+        ])
+        inset = np.array([
+            outer_x - side * 0.40,
+            center_yz[0] + radial_yz[0] * 0.50,
+            center_yz[1] + radial_yz[1] * 0.50,
+        ])
+        vertices.extend([ridge.tolist(), inset.tolist()])
+
+    # The arrays above are interleaved ridge/inset pairs.
+    ridge_ids = np.arange(ridge_start, ridge_start + 2 * sides, 2, dtype=np.int64)
+    inset_ids = ridge_ids + 1
+    for j in range(sides):
+        j2 = (j + 1) % sides
+        add_face([outer_base + j, outer_base + j2, ridge_ids[j2]], 3, np.array([side, 0.0, 0.0]))
+        add_face([outer_base + j, ridge_ids[j2], ridge_ids[j]], 3, np.array([side, 0.0, 0.0]))
+        add_face([ridge_ids[j], ridge_ids[j2], inset_ids[j2]], 3, np.array([side, 0.0, 0.0]))
+        add_face([ridge_ids[j], inset_ids[j2], inset_ids[j]], 3, np.array([side, 0.0, 0.0]))
+
+    basin_center = len(vertices)
+    vertices.append([
+        outer_x - side * 0.56,
+        float(center_yz[0]),
+        float(center_yz[1]),
+    ])
+    for j in range(sides):
+        j2 = (j + 1) % sides
+        add_face([inset_ids[j], inset_ids[j2], basin_center], 10, np.array([side, 0.0, 0.0]))
+
+    return (
+        np.asarray(vertices, dtype=np.float64),
+        np.asarray(faces, dtype=np.int64),
+        np.asarray(materials, dtype=np.int32),
+    )
 
 
 def build_ears(V, rim, sides=10):
-    """Build paired, scan-fitted low-poly ears and inset concha details.
+    """Build paired mirrored low-poly ears fitted to the actual facial boundary.
 
-    The attachment points are derived from the widest part of the actual face
-    boundary, so the ear placement follows different scanned head widths.
-    Returns (vertices, triangles, material_ids): 3=skin, 10=inner ear shadow.
+    The helix/rim is skin material 3; the recessed concha basin is material 10.
+    Each ear is appended with its own vertex offset, preventing left/right overlap.
     """
     face = np.asarray(V, dtype=np.float64)
     boundary = face[np.asarray(rim, dtype=np.int64)]
@@ -188,22 +230,11 @@ def build_ears(V, rim, sides=10):
 
     for side in (1.0, -1.0):
         anchor = candidates[int(np.argmax(candidates[:, 0] * side))].copy()
-        outer_v, outer_f, outer_center = _ear_shell(side, anchor, sides=sides)
-        vertices_all.extend(outer_v.tolist())
-        faces_all.extend(outer_f.tolist())
-        materials.extend([3] * len(outer_f))
-
-        # A shallow darker concha sits on the outward-facing side of the helix.
-        inner_center = outer_center + np.array([side * 0.085, -0.18, -0.08])
-        inner_v, inner_f = ellipsoid(
-            float(inner_center[0]), float(inner_center[1]), float(inner_center[2]),
-            0.075, 0.92, 0.30, n_az=12, n_lat=6
-        )
-        inner_f = orient_faces_outward(inner_v, inner_f, inner_center)
+        outer_v, outer_f, outer_m = _ear_shell(side, anchor, sides=sides)
         offset = len(vertices_all)
-        vertices_all.extend(inner_v.tolist())
-        faces_all.extend((inner_f + offset).tolist())
-        materials.extend([10] * len(inner_f))
+        vertices_all.extend(outer_v.tolist())
+        faces_all.extend((outer_f + offset).tolist())
+        materials.extend(outer_m.tolist())
 
     return (
         np.asarray(vertices_all, dtype=np.float64),
@@ -412,11 +443,11 @@ def hairline_y(theta):
     anchors = np.array([
         [0.0, 6.0],
         [np.pi / 3.0, 4.0],
-        [np.pi / 2.0, 2.2],
+        [np.pi / 2.0, 3.25],
         [2.0 * np.pi / 3.0, -2.5],
         [np.pi, -6.0],
         [4.0 * np.pi / 3.0, -2.5],
-        [3.0 * np.pi / 2.0, 2.2],
+        [3.0 * np.pi / 2.0, 3.25],
         [5.0 * np.pi / 3.0, 4.0],
     ], dtype=np.float64)
     ax, ay = anchors[:, 0], anchors[:, 1]
@@ -632,13 +663,13 @@ def build_hair(head_front=None, head_back=None, center=(0.0, -0.6, 0.6),
         width_axis /= max(float(np.linalg.norm(width_axis)), 1e-12)
 
         base_y = float(hairline_y(theta))
-        tip_y = max(5.05, base_y - (0.58 + 0.12 * (0.5 + 0.5 * np.cos(k * 1.7))))
+        tip_y = max(5.20, base_y - (0.52 + 0.10 * (0.5 + 0.5 * np.cos(k * 1.7))))
         tip_hit, tip_normal, _ = _hairline_surface_point(theta, tip_y, origin, ray_data)
         # Lift the fringe farther than the cap: lateral corners span a curved
         # surface, so a small extra normal offset prevents them cutting into the brow.
         base = base_point + base_normal * 0.45
         tip = tip_hit + tip_normal * 0.82
-        half_width, tip_width = 0.56, 0.31
+        half_width, tip_width = 0.66, 0.34
         front_points = [
             base - width_axis * half_width,
             base + width_axis * half_width,
