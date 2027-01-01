@@ -12,6 +12,8 @@ os.environ["FACE_DATA_DIR"] = DATA_DIR
 sys.path.insert(0, ROOT)
 import avatar_geo as ag
 import body_rig as br
+import body_mesh as bm
+import hand_geo as hg
 
 SCALE = 0.01  # см -> м
 
@@ -257,30 +259,40 @@ ty = (ynk - ynk.min()) / (ynk.max() - ynk.min())
 uvnk[:, 1] = PATCH[1] + (ty - 0.5) * PATCH[3]
 parts.append(("Neck", prim(Vnk, Fnk, uvnk, nnk, Jnk, Wnk, 0, np.zeros((M, len(Vnk), 3)))))
 
-# 9. тело (скульпт) — материалы: BodySkin(3), Shirt(7), Pants(8), Shoes(9)
-import gen_body2 as gb
-body = gb.build_body(params=BODY_PARAMS, step=0.7)
-Vb, Fb, Fmb = body["V"].astype(np.float64), body["F"].astype(np.int64), body["Fmat"].astype(np.int64)
-Vb, Fb, Fmb = gb.connected_cleanup(Vb, Fb, Fmb, min_area=0.15)
-print("body cleanup:", len(Vb), "verts,", len(Fb), "triangles")
-# Веса сглаживаются на полной связной поверхности до разбиения по материалам:
-# это не позволяет швам материала создавать разрывы поля skin weights.
+# 9. Тело: параметрические лофты + отдельные low-poly кисти.
+body = bm.build_body(params=BODY_PARAMS)
+hands = hg.build_hands(BODY_PARAMS)
+Vb = np.vstack([body["V"], hands["V"]]).astype(np.float64)
+hand_offset = len(body["V"])
+Fb = np.vstack([body["F"], hands["F"] + hand_offset]).astype(np.int64)
+Fmb = np.concatenate([body["Fmat"], hands["Fmat"]]).astype(np.int64)
+Vb, Fb, Fmb = bm.connected_cleanup(Vb, Fb, Fmb, min_area=0.15)
+print("body loft cleanup:", len(Vb), "verts,", len(Fb), "triangles")
+body_triangle_count = int(len(Fb))
+
+# Весы рассчитываются на общей индексированной геометрии до triangle-soup
+# экспорта. Это сохраняет сглаживание по рёбрам, а нормали ниже делаются
+# плоскими для намеренно гранёного PS2-вида.
 Jb_all, Wb_all = br.skin_weights(
     Vb, body["params"], joint_offset=5, faces=Fb, smoothing_iterations=12
 )
 body_prims = []
-MAT_MAP = {gb.MAT_SKIN: 3, gb.MAT_SHIRT: 7, gb.MAT_PANTS: 8, gb.MAT_SHOES: 9}
+MAT_MAP = {bm.MAT_SKIN: 3, bm.MAT_SHIRT: 7, bm.MAT_PANTS: 8, bm.MAT_SHOES: 9}
 for mi, matidx in MAT_MAP.items():
-    sel = Fmb == mi
-    if not sel.any():
+    selected_faces = Fb[Fmb == mi]
+    if not len(selected_faces):
         continue
-    fm = Fb[sel]
-    used = np.unique(fm)
-    remap = -np.ones(len(Vb), np.int64); remap[used] = np.arange(len(used))
-    Pb = Vb[used]; F2 = remap[fm]
-    Nb = normals_of(Pb, F2)
+    source_indices = selected_faces.reshape(-1)
+    Pb = Vb[source_indices]
+    Jb, Wb = Jb_all[source_indices], Wb_all[source_indices]
+    F2 = np.arange(len(Pb), dtype=np.uint32).reshape(-1, 3)
+
+    tri = Pb[F2]
+    face_normals = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+    face_normals /= np.maximum(np.linalg.norm(face_normals, axis=1, keepdims=True), 1e-12)
+    Nb = np.repeat(face_normals, 3, axis=0)
+
     P = (Pb * SCALE).astype(np.float32)
-    Jb, Wb = Jb_all[used], Wb_all[used]
     body_prims.append({
         "attributes": {
             "POSITION": B.acc(np.ascontiguousarray(P), 5126, "VEC3", len(P), minmax=True, target=ARRAY_BUFFER),
@@ -288,7 +300,7 @@ for mi, matidx in MAT_MAP.items():
             "JOINTS_0": B.acc(np.ascontiguousarray(Jb), 5121, "VEC4", len(P), target=ARRAY_BUFFER),
             "WEIGHTS_0": B.acc(np.ascontiguousarray(Wb), 5126, "VEC4", len(P), target=ARRAY_BUFFER),
         },
-        "indices": B.acc(np.ascontiguousarray(F2.astype(np.uint32).reshape(-1)), 5125, "SCALAR", len(F2) * 3, target=ELEMENT_ARRAY_BUFFER),
+        "indices": B.acc(np.ascontiguousarray(F2.reshape(-1)), 5125, "SCALAR", len(F2) * 3, target=ELEMENT_ARRAY_BUFFER),
         "material": matidx,
     })
 
@@ -435,7 +447,7 @@ gltf = {
     }, {
         "name": "BodyMesh",
         "primitives": body_prims,
-        "extras": {"description": "Скульпт тела по референсам: футболка, штаны, обувь, кожа рук/шеи"},
+        "extras": {"description": "Faceted low-poly loft body, separate cuffs/sleeves, pants, shoes and articulated hand meshes", "triangleCount": body_triangle_count, "generator": "body_mesh.py + hand_geo.py"},
     }],
     "materials": [
         {"name": "FaceSkin", "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}, "baseColorFactor": [1, 1, 1, 1], "metallicFactor": 0.0, "roughnessFactor": 0.62}, "doubleSided": True},
