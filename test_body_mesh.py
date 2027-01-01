@@ -143,7 +143,7 @@ class BodyMeshTests(unittest.TestCase):
 
         clearance = ag.hair_surface_clearance(hair_v, head_front=head)
         self.assertTrue(np.all(np.isfinite(clearance)))
-        self.assertGreaterEqual(float(clearance.min()), 0.20)
+        self.assertGreaterEqual(float(clearance.min()), 0.20, (int(np.argmin(clearance)), hair_v[int(np.argmin(clearance))].tolist(), float(clearance.min())))
 
 
 if __name__ == "__main__":
