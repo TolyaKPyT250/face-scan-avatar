@@ -50,6 +50,14 @@ python verify_glb.py --animated "$env:AVATAR_OUT_DIR\\avatar_animated.glb" --rig
 # 4. Экспорт в Blender (.blend) и Unity (.fbx)
 python export_blender.py -- "$env:AVATAR_OUT_DIR\avatar_rigged.glb" "$env:AVATAR_OUT_DIR"
 
+# 4a. Режим разработки головы: тело не экспортируется, остаются лицо, уши, волосы, затылок и шея
+$env:AVATAR_HEAD_ONLY = "1"
+$env:AVATAR_OUT_DIR = "D:\\face-scan\\avatar_head_out"
+python build_avatar.py
+python verify_glb.py --animated "$env:AVATAR_OUT_DIR\\avatar_head_animated.glb" --rigged "$env:AVATAR_OUT_DIR\\avatar_head_rigged.glb"
+python export_blender.py -- "$env:AVATAR_OUT_DIR\\avatar_head_rigged.glb" "$env:AVATAR_OUT_DIR"
+Remove-Item Env:AVATAR_HEAD_ONLY
+
 # 5. Создание персонажа (отдельное окно)
 python face_creator.py
 ```
@@ -126,6 +134,16 @@ python -m unittest -v test_body_rig test_body_mesh
 - Skin tint сделан менее оранжевым, брюки и обувь получили раздельный тон для читаемости.
 - CI: компиляция изменённых модулей и 17 автоматических проверок геометрии, волос, кистей, плечевых весов, стыка запястья и воротника.
 
+
+## Режим разработки головы
+
+Переменная `AVATAR_HEAD_ONLY=1` включает отдельный экспорт головы до основания шеи. В этом режиме:
+- в GLB отсутствует геометрия тела, одежды, рук и ног;
+- сохраняются FaceSkin, фототекстура, глаза, полость рта, зубы, язык, скан-подогнанные уши, low-poly волосы, гранёный затылок и закрытая снизу шея;
+- общий 54-joint skin, 44 морфа лица и анимационные клипы остаются на месте;
+- файлы имеют имена `avatar_head_animated.glb` и `avatar_head_rigged.glb`, поэтому полная сборка не перезаписывается.
+
+Для Blender/FBX направляй экспорт в отдельную папку `AVATAR_OUT_DIR`, чтобы не перепутать head-only артефакты с полной моделью. Удали `AVATAR_HEAD_ONLY` из окружения перед обычной сборкой.
 
 ## Ограничения
 
