@@ -222,23 +222,23 @@ if "tongueOut" in names:
     Dtg[names.index("tongueOut")] += np.array([0.0, -0.35, 1.8])[None, :]
 parts.append(("Tongue", prim(Vtg, Ftg, np.full((len(Vtg), 2), 0.5, np.float32), ntg, Jtg, Wtg, 5, Dtg)))
 
-# 6. волосы
-Vh, Fh = ag.build_hair()
-nh = normals_of(Vh, Fh)
-w_h = np.zeros(len(Vh))
-Jh, Wh = skin_head_jaw(w_h)
-parts.append(("Hair", prim(Vh, Fh, np.full((len(Vh), 2), 0.5, np.float32), nh, Jh, Wh, 6, np.zeros((M, len(Vh), 3)))))
-
-# 7. затылок
+# 7. затылок — строим до волос, чтобы волосы можно было проецировать на реальную поверхность.
 Vsk, Fsk, tsk, colsk, ncol = ag.build_skull_back(V, rim, center=(0.0, -0.6, 0.6), radii=(7.8, 10.2, 10.0), n_rings=8)
 nsk = normals_of(Vsk, Fsk)
-PATCH = (0.50, 0.45, 0.02, 0.02)   # u0, v0, du, dv — светлый однородный участок кожи на текстуре (без шва)
+PATCH = (0.50, 0.45, 0.02, 0.02)   # временная палитра затылка; единый атлас кожи — следующий этап
 uvsk = np.zeros((len(Vsk), 2), np.float32)
 uvsk[:, 0] = PATCH[0] + (colsk / ncol - 0.5) * PATCH[2]
 uvsk[:, 1] = PATCH[1] + (tsk - 0.5) * PATCH[3]
 w_sk = np.zeros(len(Vsk))
 Jsk, Wsk = skin_head_jaw(w_sk)
 parts.append(("SkullBack", prim(Vsk, Fsk, uvsk, nsk, Jsk, Wsk, 0, np.zeros((M, len(Vsk), 3)))))
+
+# 6. Волосы: оболочка проецируется на FaceSkin + SkullBack и смещается наружу.
+Vh, Fh = ag.build_hair(head_front=(V, tris), head_back=(Vsk, Fsk))
+nh = normals_of(Vh, Fh)
+w_h = np.zeros(len(Vh))
+Jh, Wh = skin_head_jaw(w_h)
+parts.append(("Hair", prim(Vh, Fh, np.full((len(Vh), 2), 0.5, np.float32), nh, Jh, Wh, 6, np.zeros((M, len(Vh), 3)))))
 
 # 8. шея
 NECK_RINGS = [
