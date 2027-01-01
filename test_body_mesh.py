@@ -121,6 +121,71 @@ class BodyMeshTests(unittest.TestCase):
             self.assertTrue(any(np.allclose(ys, plane, atol=1e-6)
                                 for plane in (-33.0, -63.0, -129.5)), ys)
 
+    def test_hand_proportions_and_forearm_wrist_ring_are_continuous(self):
+        for index, side in enumerate((1.0, -1.0)):
+            joints = cs.limb_joints(self.body["params"], side)
+            hand = hg.build_hand(side, self.body["params"])
+            spec = cs.hand_layout(joints["wrist"], side, joints["elbow"])
+            delta = hand["V"].astype(np.float64) - joints["wrist"][None, :]
+            axial = delta @ spec["axis"]
+            lateral = delta @ spec["lateral"]
+
+            self.assertGreaterEqual(float(axial.min()), -0.03)
+            self.assertLessEqual(float(axial.max()), 16.5)
+            self.assertLessEqual(float(np.ptp(lateral)), 5.8)
+            self.assertGreaterEqual(float(np.linalg.norm(spec["thumb"]["tip"] - spec["thumb"]["base"])), 5.3)
+            self.assertLessEqual(float(np.linalg.norm(spec["thumb"]["tip"] - spec["thumb"]["base"])), 6.0)
+
+            # The hand's first 10 vertices use the same path frame and radii as
+            # the open last ring of the forearm. No lateral offset or wrist step.
+            forearm_ring = self.body["parts"]["forearm_wrist_rings"][index]
+            np.testing.assert_allclose(hand["wrist_ring"], forearm_ring, atol=1e-5, rtol=0.0)
+
+    def test_shoulder_bridge_has_chest_to_upperarm_weight_transition(self):
+        joints, weights = br.skin_weights(
+            self.body["V"], self.body["params"],
+            faces=self.body["F"], smoothing_iterations=12
+        )
+        names = [name for name, _, _ in br.bone_specs(self.body["params"])]
+        slot = {name: 5 + i for i, name in enumerate(names)}
+
+        def total(rows, bone_names):
+            result = np.zeros(len(rows), dtype=np.float64)
+            for name in bone_names:
+                result += np.sum(weights[rows] * (joints[rows] == slot[name]), axis=1)
+            return result
+
+        for side, bridge in zip(("Left", "Right"), self.body["parts"]["shoulder_bridge"]):
+            inner = bridge[:10]
+            outer = bridge[30:40]
+            self.assertGreater(float(total(inner, ["Chest", side + "Shoulder"]).mean()), 0.20)
+            self.assertGreater(float(total(outer, [side + "UpperArm"]).mean()), 0.02)
+            self.assertTrue(np.all(np.isfinite(self.body["V"][bridge])))
+
+    def test_collar_encloses_the_neck_with_a_real_overlap_margin(self):
+        collar = np.asarray([
+            [-11.2, -0.55, 5.95, 5.35],
+            [-11.8, -0.55, 6.15, 5.55],
+            [-12.7, -0.55, 6.15, 5.55],
+            [-13.7, -0.55, 6.05, 5.45],
+        ], dtype=np.float64)
+        neck = np.asarray([
+            [-3.0, -1.3, 5.00, 4.70],
+            [-6.5, -1.2, 4.95, 4.60],
+            [-10.0, -0.9, 5.05, 4.65],
+            [-13.0, -0.4, 5.50, 5.00],
+        ], dtype=np.float64)
+        for y in np.linspace(-13.0, -11.2, 10):
+            # Columns are y, centre-z, radius-x, radius-z.
+            crx = np.interp(y, collar[::-1, 0], collar[::-1, 2])
+            crz = np.interp(y, collar[::-1, 0], collar[::-1, 3])
+            ccz = np.interp(y, collar[::-1, 0], collar[::-1, 1])
+            nrx = np.interp(y, neck[::-1, 0], neck[::-1, 2])
+            nrz = np.interp(y, neck[::-1, 0], neck[::-1, 3])
+            ncz = np.interp(y, neck[::-1, 0], neck[::-1, 1])
+            self.assertGreaterEqual(float(crx - nrx), 0.35)
+            self.assertGreaterEqual(float(crz - nrz - abs(ccz - ncz)), 0.30)
+
     def test_hairline_is_continuous_and_hair_is_low_poly(self):
         theta = np.linspace(0.0, 2.0 * np.pi, 257, endpoint=False)
         line = ag.hairline_y(theta)
@@ -139,7 +204,7 @@ class BodyMeshTests(unittest.TestCase):
         self.assertTrue(np.all(hair_f >= 0))
         self.assertLess(int(hair_f.max()), len(hair_v))
         self.assertGreaterEqual(len(hair_f), 300)
-        self.assertLessEqual(len(hair_f), 800)
+        self.assertLessEqual(len(hair_f), 500)
 
         clearance = ag.hair_surface_clearance(hair_v, head_front=head)
         self.assertTrue(np.all(np.isfinite(clearance)))
