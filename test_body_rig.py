@@ -41,8 +41,8 @@ class BodyRigTests(unittest.TestCase):
         np.testing.assert_allclose(positions["LeftHand"], [23.2, -67.0, 2.6], atol=1e-6)
 
     def test_shared_hand_spec_orders_index_beside_thumb(self):
-        left = cs.hand_layout(cs.limb_joints(side=1.0)["wrist"], 1.0)
-        right = cs.hand_layout(cs.limb_joints(side=-1.0)["wrist"], -1.0)
+        left = cs.hand_layout(cs.limb_joints(side=1.0)["wrist"], 1.0, cs.limb_joints(side=1.0)["elbow"])
+        right = cs.hand_layout(cs.limb_joints(side=-1.0)["wrist"], -1.0, cs.limb_joints(side=-1.0)["elbow"])
         left_digits = {d["name"]: d for d in left["fingers"]}
         right_digits = {d["name"]: d for d in right["fingers"]}
 
@@ -59,7 +59,7 @@ class BodyRigTests(unittest.TestCase):
 
     def test_arm_vertices_have_no_hip_or_leg_weights(self):
         wrist = cs.limb_joints(side=1.0)["wrist"]
-        hand = cs.hand_layout(wrist, 1.0)
+        hand = cs.hand_layout(wrist, 1.0, cs.limb_joints(side=1.0)["elbow"])
         points = np.vstack([
             hand["palm"],
             hand["fingers"][0]["tip"],
@@ -92,7 +92,7 @@ class BodyRigTests(unittest.TestCase):
         expected_names = []
         for side, label in ((1.0, "Left"), (-1.0, "Right")):
             wrist = cs.limb_joints(side=side)["wrist"]
-            hand = cs.hand_layout(wrist, side)
+            hand = cs.hand_layout(wrist, side, cs.limb_joints(side=side)["elbow"])
             for digit in hand["fingers"]:
                 all_points.append(digit["tip"])
                 expected_names.append(label + digit["name"])
@@ -113,7 +113,7 @@ class BodyRigTests(unittest.TestCase):
 
     def test_pose_smoke_hand_ignores_leg_and_left_chest_ignores_right_shoulder(self):
         left_wrist = cs.limb_joints(side=1.0)["wrist"]
-        left_hand = cs.hand_layout(left_wrist, 1.0)
+        left_hand = cs.hand_layout(left_wrist, 1.0, cs.limb_joints(side=1.0)["elbow"])
         hand_points = np.vstack([left_hand["palm"], left_hand["fingers"][0]["tip"],
                                  left_hand["fingers"][1]["tip"], left_hand["thumb"]["tip"]])
         joints, weights = br.skin_weights(hand_points)
