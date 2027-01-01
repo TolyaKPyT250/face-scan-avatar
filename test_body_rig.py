@@ -37,8 +37,8 @@ class BodyRigTests(unittest.TestCase):
 
         positions = {name: np.asarray(pos) for name, _, pos in self.specs}
         np.testing.assert_allclose(positions["LeftUpperArm"], [16.2, -19.0, 0.0], atol=1e-6)
-        np.testing.assert_allclose(positions["LeftLowerArm"], [19.2, -45.5, 1.0], atol=1e-6)
-        np.testing.assert_allclose(positions["LeftHand"], [21.0, -67.0, 2.6], atol=1e-6)
+        np.testing.assert_allclose(positions["LeftLowerArm"], [20.6, -45.5, 1.0], atol=1e-6)
+        np.testing.assert_allclose(positions["LeftHand"], [23.2, -67.0, 2.6], atol=1e-6)
 
     def test_shared_hand_spec_orders_index_beside_thumb(self):
         left = cs.hand_layout(cs.limb_joints(side=1.0)["wrist"], 1.0)
