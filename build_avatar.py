@@ -478,7 +478,7 @@ nodes[1]["translation"] = rel_m(neck_pivot, BODY_BONES[2][2])
 skin_joint_nodes = [1, 2, 3, 4, 5] + body_joint_nodes
 
 gltf = {
-    "asset": {"version": "2.0", "generator": "Multitool face-scan avatar v3 (face scan + morphs + faceted low-poly loft body + articulated hands)"},
+    "asset": {"version": "2.0", "generator": ("Multitool face-scan avatar v3 (head-only: face scan + ears + faceted skull + neck)" if HEAD_ONLY else "Multitool face-scan avatar v3 (face scan + morphs + faceted low-poly loft body + articulated hands)")},
     "scene": 0,
     "scenes": [{"name": "Scene", "nodes": [0] + ([] if HEAD_ONLY else [6]) + [body_joint_nodes[0]]}],
     "nodes": nodes,
