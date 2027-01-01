@@ -65,13 +65,20 @@ def check(path):
     ind = acc(js, binbuf, prim["indices"]).reshape(-1, 3)
     assert ind.max() < len(P)
 
-    # Контракт полного персонажа: face scan/morphs remain unchanged.
-    if len(js.get("meshes", [])) > 1 and js["meshes"][1].get("name") == "BodyMesh":
+    # Face scan contract is mandatory for both full avatars and head-only exports.
+    has_body_mesh = len(js.get("meshes", [])) > 1 and js["meshes"][1].get("name") == "BodyMesh"
+    head_only = bool(m.get("extras", {}).get("headOnly", False))
+    if has_body_mesh or head_only:
         assert len(js["skins"][0]["joints"]) == 54, "expected 54 humanoid + face joints"
         assert len(m["extras"]["targetNames"]) == 44, "face morph target contract changed"
         assert len(P) == 1790, "FaceSkin vertex count changed"
         assert len(ind) == 3416, "FaceSkin triangle count changed"
-        print("  avatar contract OK: 54 joints, 44 morphs, FaceSkin 1790 verts / 3416 tris")
+        if head_only:
+            assert len(js.get("meshes", [])) == 1, "head-only GLB must not contain BodyMesh"
+            assert not any(node.get("name") == "Body" and "mesh" in node for node in js["nodes"]), "head-only GLB contains a visible Body node"
+            print("  head-only contract OK: 54 joints, 44 morphs, FaceSkin 1790 verts / 3416 tris")
+        else:
+            print("  avatar contract OK: 54 joints, 44 morphs, FaceSkin 1790 verts / 3416 tris")
 
     # Проверяем JOINTS/WEIGHTS на всех примитивах, включая новое тело и пальцы.
     joint_count = len(js["skins"][0]["joints"])
