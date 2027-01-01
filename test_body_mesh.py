@@ -231,6 +231,33 @@ class BodyMeshTests(unittest.TestCase):
         self.assertLess(len(ears_f), 600)
 
 
+    def test_cheek_skin_sampling_and_srgb_linear_conversion(self):
+        cheek_color = np.array([165, 124, 106], dtype=np.uint8)
+        texture = np.zeros((8, 8, 3), dtype=np.uint8)
+        texture[:] = [52, 40, 34]
+        texture[2:6, 2:6] = cheek_color
+        vertices = []
+        uvs = []
+        for x in (-6.0, -5.0, -3.0, 3.0, 5.0, 6.0):
+            for y in (-4.0, -1.0, 2.0, 3.5):
+                vertices.append([x, y, 4.0])
+                uvs.append([0.5, 0.5])
+        for x in (-1.0, 0.0, 1.0):
+            vertices.append([x, 0.0, 4.0])
+            uvs.append([0.0, 0.0])
+
+        sampled = ag.sample_cheek_skin_color(
+            np.asarray(vertices, dtype=np.float64),
+            np.asarray(uvs, dtype=np.float64),
+            texture,
+        )
+        np.testing.assert_allclose(
+            sampled, cheek_color.astype(np.float64) / 255.0, atol=1e-8
+        )
+        linear = ag.srgb_to_linear(np.array([0.647, 0.486, 0.416]))
+        np.testing.assert_allclose(linear, [0.376, 0.201, 0.145], atol=0.002)
+        self.assertTrue(np.all((linear >= 0.0) & (linear <= 1.0)))
+
     def test_neck_has_a_closed_base_for_head_only_exports(self):
         rings = [
             (-3.0, -1.3, 5.0, 4.7),
