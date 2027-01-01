@@ -235,6 +235,9 @@ parts.append(("SkullBack", prim(Vsk, Fsk, uvsk, nsk, Jsk, Wsk, 0, np.zeros((M, l
 
 # 6. Волосы: оболочка проецируется на FaceSkin + SkullBack и смещается наружу.
 Vh, Fh = ag.build_hair(head_front=(V, tris), head_back=(Vsk, Fsk))
+# Split vertices per triangle to retain the scalp's intentionally broad PS2 facets.
+Vh = np.asarray(Vh, dtype=np.float64)[np.asarray(Fh, dtype=np.int64).reshape(-1)].copy()
+Fh = np.arange(len(Vh), dtype=np.uint32).reshape(-1, 3)
 nh = normals_of(Vh, Fh)
 w_h = np.zeros(len(Vh))
 Jh, Wh = skin_head_jaw(w_h)
