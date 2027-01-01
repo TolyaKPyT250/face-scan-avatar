@@ -99,6 +99,119 @@ def ellipsoid(cx, cy, cz, rx, ry, rz, n_az=24, n_lat=10):
     return V, np.array(F, np.int64)
 
 
+# ------------------------------------------------------------------ уши
+def _ear_shell(side, anchor, sides=10):
+    """Faceted auricle volume lofted sideways from the scanned facial boundary."""
+    side = 1.0 if float(side) >= 0.0 else -1.0
+    anchor = np.asarray(anchor, dtype=np.float64)
+    cy = float(anchor[1] - 0.12)
+    cz = float(anchor[2] - 0.38)
+    # First ring is deliberately buried in the facial/skull silhouette.
+    stations = [
+        (-0.42, 1.18, 0.58, -0.02, 0.02),
+        (0.18, 1.85, 0.78, 0.05, 0.04),
+        (0.82, 2.28, 0.91, 0.02, 0.00),
+        (1.42, 1.92, 0.78, -0.12, -0.04),
+        (1.58, 1.48, 0.61, -0.20, -0.06),
+    ]
+    rings, centers = [], []
+    for dx, ry, rz, dy, dz in stations:
+        center = np.array([anchor[0] + side * dx, cy + dy, cz + dz], dtype=np.float64)
+        centers.append(center)
+        ring = []
+        for j in range(sides):
+            a = 2.0 * np.pi * j / sides
+            ca, sa = np.cos(a), np.sin(a)
+            sy = np.sign(ca) * np.abs(ca) ** (2.0 / 2.5)
+            sz = np.sign(sa) * np.abs(sa) ** (2.0 / 2.5)
+            ring.append([center[0], center[1] + ry * sy, center[2] + rz * sz])
+        rings.append(np.asarray(ring, dtype=np.float64))
+
+    vertices = np.vstack(rings).tolist()
+    faces = []
+
+    def orient(tri, radial):
+        p0, p1, p2 = (np.asarray(vertices[k], dtype=np.float64) for k in tri)
+        if float(np.dot(np.cross(p1 - p0, p2 - p0), radial)) < 0.0:
+            tri[1], tri[2] = tri[2], tri[1]
+        return tri
+
+    for k in range(len(rings) - 1):
+        for j in range(sides):
+            j2 = (j + 1) % sides
+            radial = np.array([
+                0.0,
+                0.5 * (rings[k][j, 1] + rings[k + 1][j, 1]) - 0.5 * (centers[k][1] + centers[k + 1][1]),
+                0.5 * (rings[k][j, 2] + rings[k + 1][j, 2]) - 0.5 * (centers[k][2] + centers[k + 1][2]),
+            ])
+            a = k * sides
+            b = (k + 1) * sides
+            faces.append(orient([a + j, a + j2, b + j], radial))
+            faces.append(orient([a + j2, b + j2, b + j], radial))
+
+    # Close both ends so the ears remain valid volumes from every camera angle.
+    for ring_index, direction in ((0, -side), (len(rings) - 1, side)):
+        center_index = len(vertices)
+        center = np.mean(rings[ring_index], axis=0)
+        vertices.append(center.tolist())
+        ring_base = ring_index * sides
+        for j in range(sides):
+            j2 = (j + 1) % sides
+            tri = [center_index, ring_base + j, ring_base + j2]
+            p0, p1, p2 = (np.asarray(vertices[k], dtype=np.float64) for k in tri)
+            normal = np.cross(p1 - p0, p2 - p0)
+            if float(np.dot(normal, np.array([direction, 0.0, 0.0]))) < 0.0:
+                tri[1], tri[2] = tri[2], tri[1]
+            faces.append(tri)
+
+    return np.asarray(vertices, dtype=np.float64), np.asarray(faces, dtype=np.int64), centers[-1]
+
+
+def build_ears(V, rim, sides=10):
+    """Build paired, scan-fitted low-poly ears and inset concha details.
+
+    The attachment points are derived from the widest part of the actual face
+    boundary, so the ear placement follows different scanned head widths.
+    Returns (vertices, triangles, material_ids): 3=skin, 10=inner ear shadow.
+    """
+    face = np.asarray(V, dtype=np.float64)
+    boundary = face[np.asarray(rim, dtype=np.int64)]
+    if len(boundary) < 12:
+        raise ValueError("Ear placement requires a valid facial boundary loop")
+
+    y_min, y_max = float(boundary[:, 1].min()), float(boundary[:, 1].max())
+    height = max(y_max - y_min, 1e-6)
+    target_y = y_min + 0.62 * height
+    band = np.abs(boundary[:, 1] - target_y) <= max(0.16 * height, 1.25)
+    candidates = boundary[band] if np.count_nonzero(band) >= 3 else boundary
+    vertices_all, faces_all, materials = [], [], []
+
+    for side in (1.0, -1.0):
+        anchor = candidates[int(np.argmax(candidates[:, 0] * side))].copy()
+        outer_v, outer_f, outer_center = _ear_shell(side, anchor, sides=sides)
+        vertices_all.extend(outer_v.tolist())
+        faces_all.extend(outer_f.tolist())
+        materials.extend([3] * len(outer_f))
+
+        # A shallow darker concha sits on the outward-facing side of the helix.
+        inner_center = outer_center + np.array([side * 0.085, -0.18, -0.08])
+        inner_v, inner_f = ellipsoid(
+            float(inner_center[0]), float(inner_center[1]), float(inner_center[2]),
+            0.075, 0.92, 0.30, n_az=12, n_lat=6
+        )
+        inner_f = orient_faces_outward(inner_v, inner_f, inner_center)
+        offset = sum(len(v) for v in vertices_all)
+        vertices_all.extend(inner_v.tolist())
+        faces_all.extend((inner_f + offset).tolist())
+        materials.extend([10] * len(inner_f))
+
+    return (
+        np.asarray(vertices_all, dtype=np.float64),
+        np.asarray(faces_all, dtype=np.int64),
+        np.asarray(materials, dtype=np.int32),
+    )
+
+
 # ------------------------------------------------------------------ затылок
 def build_skull_back(V, rim, center=(0.0, -0.6, 0.6), radii=(7.8, 10.2, 10.0), n_rings=8):
     """Замыкает кромку лица (rim) назад до затылка (сфера-эллипсоид).
@@ -159,7 +272,7 @@ def build_skull_back(V, rim, center=(0.0, -0.6, 0.6), radii=(7.8, 10.2, 10.0), n
 
 
 # ------------------------------------------------------------------ шея
-def build_neck(rings, sides=24):
+def build_neck(rings, sides=24, cap_bottom=True):
     """rings: список (y, zc, rx, rz) сверху вниз. Возвращает V, F, y."""
     R = len(rings)
     V = []
@@ -183,6 +296,25 @@ def build_neck(rings, sides=24):
     rad = np.stack([cen[:, 0], np.zeros(len(cen)), cen[:, 2] - np.interp(cen[:, 1], [r[0] for r in rings][::-1], [r[1] for r in rings][::-1])], 1)
     if (np.einsum("ij,ij->i", fn, rad) < 0).mean() > 0.5:
         F = F[:, ::-1].copy()
+
+    if cap_bottom:
+        # A visible open neck is undesirable in head-only renders. Cap the last
+        # ring with an outward-facing low-poly fan; in the full avatar this cap
+        # remains buried inside the shirt/collar.
+        ring_base = (R - 1) * sides
+        center_index = len(V)
+        center_point = V[ring_base:ring_base + sides].mean(axis=0)
+        V = np.vstack([V, center_point[None, :]])
+        cap = []
+        for j in range(sides):
+            j2 = (j + 1) % sides
+            tri = [center_index, ring_base + j2, ring_base + j]
+            p0, p1, p2 = V[tri]
+            normal = np.cross(p1 - p0, p2 - p0)
+            if float(np.dot(normal, np.array([0.0, -1.0, 0.0]))) < 0.0:
+                tri[1], tri[2] = tri[2], tri[1]
+            cap.append(tri)
+        F = np.vstack([F, np.asarray(cap, dtype=np.int64)])
     return V, F, V[:, 1].copy()
 
 
