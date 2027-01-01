@@ -178,7 +178,7 @@ def _ear_shell(side, anchor, sides=10):
             sy = np.sign(ca) * np.abs(ca) ** (2.0 / 2.5)
             sz = np.sign(sa) * np.abs(sa) ** (2.0 / 2.5)
             # Tilt the upper helix slightly backwards and the whole auricle outward.
-            z = center[2] + rz * sz - 0.22 * sy - side * 0.10 * dx
+            z = center[2] + rz * sz - 0.22 * sy
             ring.append([center[0], center[1] + ry * sy, z])
         rings.append(np.asarray(ring, dtype=np.float64))
 
