@@ -258,6 +258,7 @@ def build_body(params=None, step=None, bounds=None):
     # its outer rings are weighted into the upper arm, like a low-poly deltoid
     # helper surface rather than a loose spherical shoulder cap.
     shoulder_bridge_ranges = []
+    forearm_wrist_rings = []
     for side in (1.0, -1.0):
         joints = cs.limb_joints(p, side)
         shoulder, elbow, wrist = joints["shoulder"], joints["elbow"], joints["wrist"]
@@ -289,6 +290,9 @@ def build_body(params=None, step=None, bounds=None):
         ]
         builder.path_loft(arm_sections, MAT_SKIN, sides=10, power=2.65,
                           cap_start=True, cap_end=False)
+        forearm_wrist_rings.append(
+            np.asarray(builder.vertices[-10:], dtype=np.float64).copy()
+        )
 
         # The sleeve's first ring is closed and buried under the deltoid bridge;
         # the lower cuff remains open over the exposed forearm.
@@ -350,7 +354,8 @@ def build_body(params=None, step=None, bounds=None):
         "shoulder_bridge": [
             np.arange(start, end, dtype=np.int64)
             for start, end in shoulder_bridge_ranges
-        ]
+        ],
+        "forearm_wrist_rings": forearm_wrist_rings,
     }
     return result
 
