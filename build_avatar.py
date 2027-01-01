@@ -129,18 +129,28 @@ def normals_of(P, F):
     return vn
 
 
-def prim(P_cm, idx, uv_, normals, joints, weights, material, morph_deltas):
-    """P_cm: (n,3) в см; morph_deltas: (M,n,3) в см."""
+def prim(P_cm, idx, uv_, normals, joints, weights, material, morph_deltas, vertex_colors=None):
+    """P_cm: (n,3) в см; morph_deltas: (M,n,3) в см; vertex_colors are linear."""
     P = (np.asarray(P_cm, np.float64) * SCALE).astype(np.float32)
     dm_all = np.asarray(morph_deltas, np.float64) * SCALE if morph_deltas is not None else np.zeros((M, len(P), 3))
+    attributes = {
+        "POSITION": B.acc(np.ascontiguousarray(P), 5126, "VEC3", len(P), minmax=True, target=ARRAY_BUFFER),
+        "NORMAL": B.acc(np.ascontiguousarray(normals.astype(np.float32)), 5126, "VEC3", len(P), target=ARRAY_BUFFER),
+        "TEXCOORD_0": B.acc(np.ascontiguousarray(uv_.astype(np.float32)), 5126, "VEC2", len(P), target=ARRAY_BUFFER),
+        "JOINTS_0": B.acc(np.ascontiguousarray(joints), 5121, "VEC4", len(P), target=ARRAY_BUFFER),
+        "WEIGHTS_0": B.acc(np.ascontiguousarray(weights), 5126, "VEC4", len(P), target=ARRAY_BUFFER),
+    }
+    if vertex_colors is not None:
+        colors = np.asarray(vertex_colors, dtype=np.float32)
+        if colors.shape == (len(P), 3):
+            colors = np.column_stack([colors, np.ones(len(P), dtype=np.float32)])
+        if colors.shape != (len(P), 4):
+            raise ValueError("vertex_colors must have shape (N,3) or (N,4)")
+        attributes["COLOR_0"] = B.acc(
+            np.ascontiguousarray(colors), 5126, "VEC4", len(P), target=ARRAY_BUFFER
+        )
     primj = {
-        "attributes": {
-            "POSITION": B.acc(np.ascontiguousarray(P), 5126, "VEC3", len(P), minmax=True, target=ARRAY_BUFFER),
-            "NORMAL": B.acc(np.ascontiguousarray(normals.astype(np.float32)), 5126, "VEC3", len(P), target=ARRAY_BUFFER),
-            "TEXCOORD_0": B.acc(np.ascontiguousarray(uv_.astype(np.float32)), 5126, "VEC2", len(P), target=ARRAY_BUFFER),
-            "JOINTS_0": B.acc(np.ascontiguousarray(joints), 5121, "VEC4", len(P), target=ARRAY_BUFFER),
-            "WEIGHTS_0": B.acc(np.ascontiguousarray(weights), 5126, "VEC4", len(P), target=ARRAY_BUFFER),
-        },
+        "attributes": attributes,
         "indices": B.acc(np.ascontiguousarray(idx.astype(np.uint32).reshape(-1)), 5125, "SCALAR", len(idx) * 3, target=ELEMENT_ARRAY_BUFFER),
         "material": material,
         "targets": [],
@@ -170,25 +180,19 @@ def skin_head_jaw(wj):
 rim, hole, eyes = ag.get_loops(tris)
 print("loops: rim", len(rim), "hole", len(hole), "eyes", [len(e) for e in eyes])
 
-# Match the non-photographic head surfaces to the median skin colour sampled
-# from the cheek/temple portion of this exact FaceSkin boundary.
+# Match non-photographic head surfaces to the median cheek/temple skin colour
+# from this exact FaceSkin scan (not the often-shadowed outer boundary rim).
 face_tex_file = "face_albedo_v2.png" if os.path.exists(os.path.join(DATA_DIR, "face_albedo_v2.png")) else "face_albedo.png"
 face_tex = open(os.path.join(DATA_DIR, face_tex_file), "rb").read()
 face_tex_pixels = cv2.imdecode(np.frombuffer(face_tex, dtype=np.uint8), cv2.IMREAD_COLOR)
 if face_tex_pixels is None:
     raise RuntimeError("Could not decode the FaceSkin albedo texture")
-rim_y = V[rim, 1]
-rim_h = max(float(rim_y.max() - rim_y.min()), 1e-6)
-skin_band = (rim_y >= rim_y.min() + 0.22 * rim_h) & (rim_y <= rim_y.min() + 0.78 * rim_h)
-skin_uv = uv[rim][skin_band]
-if len(skin_uv) < 8:
-    skin_uv = uv[rim]
-tex_h, tex_w = face_tex_pixels.shape[:2]
-skin_x = np.clip(np.rint(skin_uv[:, 0] * (tex_w - 1)).astype(np.int64), 0, tex_w - 1)
-skin_y = np.clip(np.rint((1.0 - skin_uv[:, 1]) * (tex_h - 1)).astype(np.int64), 0, tex_h - 1)
-skin_samples = face_tex_pixels[skin_y, skin_x][:, ::-1].astype(np.float64) / 255.0
-HEAD_SKIN_COLOR = np.clip(np.median(skin_samples, axis=0), 0.18, 0.95)
-print("head shell skin tone sampled from FaceSkin rim:", np.round(HEAD_SKIN_COLOR, 3).tolist())
+face_tex_rgb = face_tex_pixels[:, :, ::-1].copy()
+HEAD_SKIN_COLOR_SRGB = ag.sample_cheek_skin_color(V, uv, face_tex_rgb)
+HEAD_SKIN_COLOR_LINEAR = ag.srgb_to_linear(HEAD_SKIN_COLOR_SRGB)
+CONCHA_COLOR_LINEAR = ag.srgb_to_linear(np.array([0.48, 0.30, 0.30], dtype=np.float64))
+print("head shell cheek tone sRGB:", np.round(HEAD_SKIN_COLOR_SRGB, 3).tolist(),
+      "linear:", np.round(HEAD_SKIN_COLOR_LINEAR, 3).tolist())
 w0_hole = wfix[hole]
 
 # ---------- части ----------
@@ -286,9 +290,9 @@ parts.append(("Hair", prim(Vh, Fh, np.full((len(Vh), 2), 0.5, np.float32), nh, J
 # 8. шея
 NECK_RINGS = [
     (-3.0, -1.3, 5.00, 4.70),
-    (-6.5, -1.2, 4.95, 4.60),
-    (-10.0, -0.9, 5.05, 4.65),
-    (-13.0, -0.4, 5.50, 5.00),
+    (-6.2, -1.15, 4.92, 4.58),
+    (-9.8, -0.85, 4.86, 4.52),
+    (-13.0, -0.4, 4.82, 4.48),
 ]
 Vnk, Fnk, ynk = ag.build_neck(NECK_RINGS, sides=16, cap_bottom=True)
 nnk = normals_of(Vnk, Fnk)
@@ -296,7 +300,11 @@ w_head_nk = ag.smoothstep(-11.0, -3.0, ynk)
 Jnk = np.zeros((len(Vnk), 4), np.uint8); Jnk[:, 0] = 0; Jnk[:, 1] = 1   # neck=0, head=1
 Wnk = np.zeros((len(Vnk), 4), np.float32); Wnk[:, 0] = (1.0 - w_head_nk).astype(np.float32); Wnk[:, 1] = w_head_nk.astype(np.float32)
 uvnk = np.full((len(Vnk), 2), 0.5, dtype=np.float32)
-parts.append(("Neck", prim(Vnk, Fnk, uvnk, nnk, Jnk, Wnk, 11, np.zeros((M, len(Vnk), 3)))))
+neck_colors = ag.neck_ao_colors(Vnk, NECK_RINGS, strength=0.16, center_y=-4.25, sigma=1.05)
+parts.append(("Neck", prim(
+    Vnk, Fnk, uvnk, nnk, Jnk, Wnk, 11, np.zeros((M, len(Vnk), 3)),
+    vertex_colors=neck_colors
+)))
 
 body_prims = []
 body_triangle_count = 0
@@ -504,8 +512,8 @@ gltf = {
         {"name": "Shirt", "pbrMetallicRoughness": {"baseColorFactor": [0.43, 0.44, 0.46, 1.0], "metallicFactor": 0.0, "roughnessFactor": 0.85}},
         {"name": "Pants", "pbrMetallicRoughness": {"baseColorFactor": [0.10, 0.105, 0.13, 1.0], "metallicFactor": 0.0, "roughnessFactor": 0.88}},
         {"name": "Shoes", "pbrMetallicRoughness": {"baseColorFactor": [0.18, 0.18, 0.19, 1.0], "metallicFactor": 0.0, "roughnessFactor": 0.7}},
-        {"name": "EarConcha", "pbrMetallicRoughness": {"baseColorFactor": [0.48, 0.30, 0.30, 1.0], "metallicFactor": 0.0, "roughnessFactor": 0.82}},
-        {"name": "HeadSkin", "pbrMetallicRoughness": {"baseColorFactor": [float(HEAD_SKIN_COLOR[0]), float(HEAD_SKIN_COLOR[1]), float(HEAD_SKIN_COLOR[2]), 1.0], "metallicFactor": 0.0, "roughnessFactor": 0.68}},
+        {"name": "EarConcha", "pbrMetallicRoughness": {"baseColorFactor": [float(CONCHA_COLOR_LINEAR[0]), float(CONCHA_COLOR_LINEAR[1]), float(CONCHA_COLOR_LINEAR[2]), 1.0], "metallicFactor": 0.0, "roughnessFactor": 0.82}},
+        {"name": "HeadSkin", "pbrMetallicRoughness": {"baseColorFactor": [float(HEAD_SKIN_COLOR_LINEAR[0]), float(HEAD_SKIN_COLOR_LINEAR[1]), float(HEAD_SKIN_COLOR_LINEAR[2]), 1.0], "metallicFactor": 0.0, "roughnessFactor": 0.68}},
     ],
     "textures": [{"sampler": 0, "source": 0}, {"sampler": 0, "source": 1}],
     "samplers": [{"magFilter": 9729, "minFilter": 9987, "wrapS": 33071, "wrapT": 33071}],
