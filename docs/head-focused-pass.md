@@ -43,7 +43,7 @@ This is a base-colour match, not a fully painted or baked skin texture. The real
 - New tests check paired ears are finite, have valid triangle indices, contain skin + concha material groups, and extend past both sides of a synthetic scanned head boundary.
 - A neck test verifies a closed bottom cap is added.
 - The previous body, shoulder, hand, neck-clearance and hair-clearance tests remain in the suite.
-- Latest head-geometry test run: [GitHub Actions](https://github.com/TolyaKPyT250/face-scan-avatar/actions/runs/53092753631).
+- Latest head-geometry test run: [GitHub Actions](https://github.com/TolyaKPyT250/face-scan-avatar/actions/runs/53092847714).
 
 ## Local workflow
 
@@ -51,14 +51,14 @@ Use Python 3.11 and the existing profile. Set a separate output directory so the
 
 ```powershell
 $env:AVATAR_HEAD_ONLY = "1"
-$env:AVATAR_OUT_DIR = "D:\\face-scan\\avatar_head_out"
+$env:AVATAR_OUT_DIR = "D:\face-scan\avatar_head_out"
 
 python -m unittest -v test_body_rig test_body_mesh
 python build_avatar.py
 
-python verify_glb.py --animated "$env:AVATAR_OUT_DIR\\avatar_head_animated.glb" --rigged "$env:AVATAR_OUT_DIR\\avatar_head_rigged.glb"
+python verify_glb.py --animated "$env:AVATAR_OUT_DIR\avatar_head_animated.glb" --rigged "$env:AVATAR_OUT_DIR\avatar_head_rigged.glb"
 
-python export_blender.py -- "$env:AVATAR_OUT_DIR\\avatar_head_rigged.glb" "$env:AVATAR_OUT_DIR"
+python export_blender.py -- "$env:AVATAR_OUT_DIR\avatar_head_rigged.glb" "$env:AVATAR_OUT_DIR"
 
 Remove-Item Env:AVATAR_HEAD_ONLY
 ```
