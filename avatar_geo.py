@@ -280,11 +280,11 @@ def hairline_y(theta):
     anchors = np.array([
         [0.0, 6.0],
         [np.pi / 3.0, 4.0],
-        [np.pi / 2.0, 0.8],
+        [np.pi / 2.0, 2.2],
         [2.0 * np.pi / 3.0, -2.5],
         [np.pi, -6.0],
         [4.0 * np.pi / 3.0, -2.5],
-        [3.0 * np.pi / 2.0, 0.8],
+        [3.0 * np.pi / 2.0, 2.2],
         [5.0 * np.pi / 3.0, 4.0],
     ], dtype=np.float64)
     ax, ay = anchors[:, 0], anchors[:, 1]
@@ -401,8 +401,8 @@ def _hairline_surface_point(theta, target_y, origin, ray_data):
 
 
 def build_hair(head_front=None, head_back=None, center=(0.0, -0.6, 0.6),
-               n_az=40, n_rings=6, shell_offset=0.65, rim_offset=0.28,
-               strand_count=8):
+               n_az=24, n_rings=6, shell_offset=0.65, rim_offset=0.28,
+               strand_count=5):
     """Build a scalp shell offset from the actual head surface, not an intersecting ellipsoid.
 
     head_front/head_back are (vertices, triangles) tuples. If omitted, a closed
@@ -489,7 +489,7 @@ def build_hair(head_front=None, head_back=None, center=(0.0, -0.6, 0.6),
         faces.extend([[oa, ob, ia], [ob, ib, ia]])
 
     # Angular forelocks are projected at both ends and lifted along local normals.
-    front_angles = np.linspace(-0.68, 0.68, max(2, int(strand_count)))
+    front_angles = np.linspace(-0.60, 0.60, max(2, int(strand_count)))
     for k, angle in enumerate(front_angles):
         theta = float(angle % (2.0 * np.pi))
         j = int(round(theta * n_az / (2.0 * np.pi))) % n_az
@@ -500,13 +500,13 @@ def build_hair(head_front=None, head_back=None, center=(0.0, -0.6, 0.6),
         width_axis /= max(float(np.linalg.norm(width_axis)), 1e-12)
 
         base_y = float(hairline_y(theta))
-        tip_y = max(4.0, base_y - (0.95 + 0.25 * (0.5 + 0.5 * np.cos(k * 1.7))))
+        tip_y = max(5.05, base_y - (0.58 + 0.12 * (0.5 + 0.5 * np.cos(k * 1.7))))
         tip_hit, tip_normal, _ = _hairline_surface_point(theta, tip_y, origin, ray_data)
         # Lift the fringe farther than the cap: lateral corners span a curved
         # surface, so a small extra normal offset prevents them cutting into the brow.
         base = base_point + base_normal * 0.45
         tip = tip_hit + tip_normal * 0.82
-        half_width, tip_width = 0.34, 0.16
+        half_width, tip_width = 0.56, 0.31
         front_points = [
             base - width_axis * half_width,
             base + width_axis * half_width,
@@ -514,10 +514,10 @@ def build_hair(head_front=None, head_back=None, center=(0.0, -0.6, 0.6),
             tip - width_axis * tip_width,
         ]
         back_points = [
-            front_points[0] - base_normal * 0.15,
-            front_points[1] - base_normal * 0.15,
-            front_points[2] - tip_normal * 0.15,
-            front_points[3] - tip_normal * 0.15,
+            front_points[0] - base_normal * 0.18,
+            front_points[1] - base_normal * 0.18,
+            front_points[2] - tip_normal * 0.18,
+            front_points[3] - tip_normal * 0.18,
         ]
         start = len(vertices)
         vertices.extend([point.tolist() for point in front_points + back_points])
