@@ -39,8 +39,9 @@ def core_joints(params=None):
     return {
         "clavicle": np.array([3.5, -12.5, -0.5], dtype=np.float64),
         "shoulder": np.array([shoulder, -19.0, 0.0], dtype=np.float64),
-        "elbow": np.array([shoulder + 3.0 * arm_r, -45.5, 1.0], dtype=np.float64),
-        "wrist": np.array([shoulder + 4.8 * arm_r, -67.0, 2.6], dtype=np.float64),
+        # Mild A-pose: upper arm is held about 9 degrees away from the torso.
+        "elbow": np.array([shoulder + 4.4 * arm_r, -45.5, 1.0], dtype=np.float64),
+        "wrist": np.array([shoulder + 7.0 * arm_r, -67.0, 2.6], dtype=np.float64),
         "hip": np.array([hip_w * 0.56, float(p.get("hip_y", -67.0)), 0.0], dtype=np.float64),
         "knee": np.array([hip_w * 0.60, float(p.get("knee_y", -96.0)), 0.6], dtype=np.float64),
         "ankle": np.array([hip_w * 0.62, float(p.get("ankle_y", -131.0)), 0.0], dtype=np.float64),
