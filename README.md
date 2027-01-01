@@ -52,10 +52,10 @@ python export_blender.py -- "$env:AVATAR_OUT_DIR\avatar_rigged.glb" "$env:AVATAR
 
 # 4a. Режим разработки головы: тело не экспортируется, остаются лицо, уши, волосы, затылок и шея
 $env:AVATAR_HEAD_ONLY = "1"
-$env:AVATAR_OUT_DIR = "D:\\face-scan\\avatar_head_out"
+$env:AVATAR_OUT_DIR = "D:\face-scan\avatar_head_out"
 python build_avatar.py
-python verify_glb.py --animated "$env:AVATAR_OUT_DIR\\avatar_head_animated.glb" --rigged "$env:AVATAR_OUT_DIR\\avatar_head_rigged.glb"
-python export_blender.py -- "$env:AVATAR_OUT_DIR\\avatar_head_rigged.glb" "$env:AVATAR_OUT_DIR"
+python verify_glb.py --animated "$env:AVATAR_OUT_DIR\avatar_head_animated.glb" --rigged "$env:AVATAR_OUT_DIR\avatar_head_rigged.glb"
+python export_blender.py -- "$env:AVATAR_OUT_DIR\avatar_head_rigged.glb" "$env:AVATAR_OUT_DIR"
 Remove-Item Env:AVATAR_HEAD_ONLY
 
 # 5. Создание персонажа (отдельное окно)
