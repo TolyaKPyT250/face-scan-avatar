@@ -43,7 +43,7 @@ This is a base-colour match, not a fully painted or baked skin texture. The real
 - New tests check paired ears are finite, have valid triangle indices, contain skin + concha material groups, and extend past both sides of a synthetic scanned head boundary.
 - A neck test verifies a closed bottom cap is added.
 - The previous body, shoulder, hand, neck-clearance and hair-clearance tests remain in the suite.
-- Latest head-geometry test run: [GitHub Actions](https://github.com/TolyaKPyT250/face-scan-avatar/actions/runs/53092847714).
+- Latest head-geometry test run: [GitHub Actions](https://github.com/TolyaKPyT250/face-scan-avatar/actions/runs/53093034818).
 
 ## Local workflow
 
