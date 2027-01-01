@@ -130,12 +130,20 @@ class BodyMeshTests(unittest.TestCase):
         self.assertAlmostEqual(ag.hairline_y(np.pi / 2.0), 0.8, delta=0.1)
         self.assertAlmostEqual(ag.hairline_y(np.pi), -6.0, delta=0.1)
 
-        hair_v, hair_f = ag.build_hair()
+        head_v, head_f = ag.ellipsoid(
+            0.0, -0.6, 0.6, 7.8, 8.3, 8.2, n_az=40, n_lat=18
+        )
+        head = (head_v, head_f)
+        hair_v, hair_f = ag.build_hair(head_front=head)
         self.assertTrue(np.all(np.isfinite(hair_v)))
         self.assertTrue(np.all(hair_f >= 0))
         self.assertLess(int(hair_f.max()), len(hair_v))
         self.assertGreaterEqual(len(hair_f), 300)
         self.assertLessEqual(len(hair_f), 800)
+
+        clearance = ag.hair_surface_clearance(hair_v, head_front=head)
+        self.assertTrue(np.all(np.isfinite(clearance)))
+        self.assertGreaterEqual(float(clearance.min()), 0.20)
 
 
 if __name__ == "__main__":
