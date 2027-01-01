@@ -11,22 +11,23 @@ import numpy as np
 # Положительный offset всегда находится на латеральной стороне кисти,
 # рядом с которой начинается большой палец.
 FINGER_LAYOUT = (
-    ("Index", 1.65, 7.6),
-    ("Middle", 0.55, 8.4),
-    ("Ring", -0.55, 7.8),
-    ("Pinky", -1.65, 6.8),
+    ("Index", 1.45, 6.7),
+    ("Middle", 0.48, 7.2),
+    ("Ring", -0.48, 6.9),
+    ("Pinky", -1.45, 6.2),
 )
 
+# Thumb length and opposition are encoded in local hand axes below.
 THUMB_LAYOUT = {
-    "base_x": 1.6,
-    "base_y": -1.8,
-    "base_z": 0.35,
-    "middle_x": 1.8,
-    "middle_y": -4.0,
-    "middle_z": 1.45,
-    "tip_x": 0.9,
-    "tip_y": -6.0,
-    "tip_z": 2.35,
+    "base_forward": 4.4,
+    "base_lateral": 1.55,
+    "base_depth": 0.25,
+    "middle_forward": 2.5,
+    "middle_lateral": -0.45,
+    "middle_depth": 0.95,
+    "tip_forward": 5.1,
+    "tip_lateral": -1.15,
+    "tip_depth": 1.8,
 }
 
 
@@ -48,48 +49,80 @@ def core_joints(params=None):
     }
 
 
-def hand_layout(wrist, side):
-    """Общие точки ладони, четырёх пальцев и противопоставленного большого пальца.
+def hand_layout(wrist, side, elbow=None):
+    """Return world-space hand landmarks in the limb's local anatomical frame.
 
-    side=+1 для левой руки (положительный X), side=-1 для правой.
-    Возвращает мировые точки; геометрия и bone_specs используют именно их.
+    The wrist ring starts exactly at the forearm endpoint. The optional elbow
+    argument keeps older callers working; production geometry and rig code pass
+    it so the palm follows the forearm axis rather than an unrelated vertical
+    object. The lateral axis controls finger spread, +Z is the palm depth axis.
     """
     side = 1.0 if float(side) >= 0.0 else -1.0
     wrist = np.asarray(wrist, dtype=np.float64)
-    palm = np.array([wrist[0] * 1.03, wrist[1] - 6.5, wrist[2] + 0.3], dtype=np.float64)
+    if elbow is None:
+        axis = np.array([side * 0.16, -0.985, 0.06], dtype=np.float64)
+    else:
+        axis = wrist - np.asarray(elbow, dtype=np.float64)
+    axis /= max(float(np.linalg.norm(axis)), 1e-12)
 
+    lateral = np.array([side, 0.0, 0.0], dtype=np.float64)
+    lateral -= float(np.dot(lateral, axis)) * axis
+    lateral /= max(float(np.linalg.norm(lateral)), 1e-12)
+    front = np.array([0.0, 0.0, 1.0], dtype=np.float64)
+    front -= float(np.dot(front, axis)) * axis
+    front -= float(np.dot(front, lateral)) * lateral
+    front /= max(float(np.linalg.norm(front)), 1e-12)
+
+    palm = wrist + axis * 5.0 + front * 0.20
     fingers = []
     for name, offset, length in FINGER_LAYOUT:
-        spread = side * offset
-        start = np.array([
-            palm[0] + spread * 1.10,
-            palm[1] - 3.0,
-            palm[2] + 0.15,
-        ], dtype=np.float64)
-        end = np.array([
-            palm[0] + spread * 1.30,
-            start[1] - length,
-            palm[2] + 0.30,
-        ], dtype=np.float64)
-        middle = start + (end - start) * 0.52
+        spread = float(offset)
+        base = (
+            wrist + axis * 8.0
+            + lateral * (spread * 1.10)
+            + front * 0.18
+        )
+        tip = (
+            base + axis * float(length)
+            + lateral * (spread * 0.08)
+            + front * 0.25
+        )
+        middle = base + (tip - base) * 0.52
         fingers.append({
             "name": name,
-            "base": start,
+            "base": base,
             "middle": middle,
-            "tip": end,
+            "tip": tip,
             "length": float(length),
         })
 
+    thumb_base = (
+        wrist + axis * THUMB_LAYOUT["base_forward"]
+        + lateral * THUMB_LAYOUT["base_lateral"]
+        + front * THUMB_LAYOUT["base_depth"]
+    )
     thumb = {
-        "base": palm + side * np.array([THUMB_LAYOUT["base_x"], 0.0, 0.0])
-                + np.array([0.0, THUMB_LAYOUT["base_y"], THUMB_LAYOUT["base_z"]]),
-        "middle": palm + side * np.array([THUMB_LAYOUT["middle_x"], 0.0, 0.0])
-                  + np.array([0.0, THUMB_LAYOUT["middle_y"], THUMB_LAYOUT["middle_z"]]),
-        "tip": palm + side * np.array([THUMB_LAYOUT["tip_x"], 0.0, 0.0])
-               + np.array([0.0, THUMB_LAYOUT["tip_y"], THUMB_LAYOUT["tip_z"]]),
+        "base": thumb_base,
+        "middle": (
+            thumb_base + axis * THUMB_LAYOUT["middle_forward"]
+            + lateral * THUMB_LAYOUT["middle_lateral"]
+            + front * THUMB_LAYOUT["middle_depth"]
+        ),
+        "tip": (
+            thumb_base + axis * THUMB_LAYOUT["tip_forward"]
+            + lateral * THUMB_LAYOUT["tip_lateral"]
+            + front * THUMB_LAYOUT["tip_depth"]
+        ),
     }
-    return {"palm": palm, "fingers": fingers, "thumb": thumb}
-
+    return {
+        "wrist": wrist.copy(),
+        "axis": axis,
+        "lateral": lateral,
+        "front": front,
+        "palm": palm,
+        "fingers": fingers,
+        "thumb": thumb,
+    }
 
 def limb_joints(params=None, side=1.0):
     """Возвращает отражённые точки суставов для одной стороны тела."""
