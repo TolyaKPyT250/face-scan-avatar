@@ -200,7 +200,7 @@ def build_ears(V, rim, sides=10):
             0.075, 0.92, 0.30, n_az=12, n_lat=6
         )
         inner_f = orient_faces_outward(inner_v, inner_f, inner_center)
-        offset = sum(len(v) for v in vertices_all)
+        offset = len(vertices_all)
         vertices_all.extend(inner_v.tolist())
         faces_all.extend((inner_f + offset).tolist())
         materials.extend([10] * len(inner_f))
