@@ -1,51 +1,76 @@
 # -*- coding: utf-8 -*-
-"""Smoke tests for the procedural body surface, hair and material boundaries."""
+"""Regression tests for the faceted PS2 body, dedicated hands and hair geometry."""
 import unittest
 import numpy as np
 
-import gen_body2 as gb
 import avatar_geo as ag
+import body_mesh as bm
 import body_rig as br
+import character_spec as cs
+import gen_body2 as legacy_body
+import hand_geo as hg
 
 
 class BodyMeshTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.body = gb.build_body(step=1.4)
+        cls.body = bm.build_body()
+        cls.hands = hg.build_hands()
+        offset = len(cls.body["V"])
+        cls.full_v = np.vstack([cls.body["V"], cls.hands["V"]]).astype(np.float64)
+        cls.full_f = np.vstack([cls.body["F"], cls.hands["F"] + offset]).astype(np.int64)
+        cls.full_m = np.concatenate([cls.body["Fmat"], cls.hands["Fmat"]])
 
-    def test_mesh_is_finite_and_indices_are_valid(self):
-        v = self.body["V"]
-        f = self.body["F"]
-        fm = self.body["Fmat"]
+    def test_loft_mesh_is_finite_faceted_and_within_ps2_budget(self):
+        v, f, fm = self.body["V"], self.body["F"], self.body["Fmat"]
         self.assertEqual(v.ndim, 2)
         self.assertEqual(v.shape[1], 3)
-        self.assertEqual(f.ndim, 2)
         self.assertEqual(f.shape[1], 3)
         self.assertEqual(len(fm), len(f))
         self.assertTrue(np.all(np.isfinite(v)))
         self.assertTrue(np.all(f >= 0))
-        self.assertTrue(int(f.max()) < len(v))
-
-    def test_body_has_full_hand_extent_and_all_material_regions(self):
-        v = self.body["V"]
-        self.assertGreater(float(v[:, 0].max()), 24.0)
-        self.assertLess(float(v[:, 0].min()), -24.0)
-        self.assertTrue(set(np.unique(self.body["Fmat"]).tolist()).issuperset({
-            gb.MAT_SKIN, gb.MAT_SHIRT, gb.MAT_PANTS, gb.MAT_SHOES
+        self.assertLess(int(f.max()), len(v))
+        self.assertGreater(len(f), 1500)
+        self.assertLess(len(f), 7000)
+        self.assertTrue(set(np.unique(fm).tolist()).issuperset({
+            bm.MAT_SKIN, bm.MAT_SHIRT, bm.MAT_PANTS, bm.MAT_SHOES
         }))
 
-    def test_real_mesh_weights_respect_anatomical_regions(self):
-        v = self.body["V"].astype(np.float64)
-        f = self.body["F"].astype(np.int64)
-        joints, weights = br.skin_weights(
-            v, self.body["params"], faces=f, smoothing_iterations=12
-        )
-        self.assertEqual(joints.shape, (len(v), 4))
-        np.testing.assert_allclose(weights.sum(axis=1), 1.0, atol=1e-5)
+    def test_hands_are_dedicated_low_poly_meshes_with_five_digits(self):
+        for side in (1.0, -1.0):
+            hand = hg.build_hand(side)
+            self.assertGreaterEqual(len(hand["F"]), 400)
+            self.assertLessEqual(len(hand["F"]), 900)
+            self.assertTrue(np.all(np.isfinite(hand["V"])))
+            self.assertTrue(np.all(hand["F"] >= 0))
+            self.assertLess(int(hand["F"].max()), len(hand["V"]))
+            spec = cs.hand_layout(cs.limb_joints(side=side)["wrist"], side)
+            self.assertEqual(len(spec["fingers"]), 4)
+            self.assertIn("thumb", spec)
+        self.assertGreater(len(self.hands["F"]), 800)
+        self.assertLess(len(self.hands["F"]), 1800)
 
+    def test_a_pose_and_joint_sections_define_limb_silhouette(self):
+        specs = {name: np.asarray(pos) for name, _, pos in br.bone_specs()}
+        left_shoulder = specs["LeftUpperArm"]
+        left_elbow = specs["LeftLowerArm"]
+        left_wrist = specs["LeftHand"]
+        upper_angle = np.degrees(np.arctan2(
+            left_elbow[0] - left_shoulder[0], left_shoulder[1] - left_elbow[1]
+        ))
+        self.assertGreater(upper_angle, 7.0)
+        self.assertLess(upper_angle, 12.0)
+        self.assertGreater(left_wrist[0], left_elbow[0])
+
+    def test_real_loft_mesh_weights_respect_anatomical_regions(self):
+        joints, weights = br.skin_weights(
+            self.full_v, self.body["params"], faces=self.full_f, smoothing_iterations=12
+        )
+        self.assertEqual(joints.shape, (len(self.full_v), 4))
+        np.testing.assert_allclose(weights.sum(axis=1), 1.0, atol=1e-5)
         names = [name for name, _, _ in br.bone_specs(self.body["params"])]
         slot = {name: 5 + i for i, name in enumerate(names)}
-        regions = br.classify_body_regions(v, self.body["params"])
+        regions = br.classify_body_regions(self.full_v, self.body["params"])
 
         arm_rows = np.where(regions["arm"])[0]
         self.assertGreater(len(arm_rows), 0)
@@ -70,30 +95,31 @@ class BodyMeshTests(unittest.TestCase):
                               for n in names_for_digit)
                 self.assertLess(foreign, 0.02, (digit, other, foreign))
 
-    def test_material_boundary_split_uses_exact_planes(self):
+    def test_material_boundary_split_legacy_helper_remains_exact(self):
         v = np.array([
-            [0.0, -32.0, 0.0], [1.0, -34.0, 0.0], [0.0, -31.0, 1.0],  # sleeve
-            [3.0, -62.0, 0.0], [4.0, -64.0, 0.0], [3.0, -61.0, 1.0],  # hem
-            [5.0, -129.0, 0.0], [6.0, -131.0, 0.0], [5.0, -128.0, 1.0],  # shoe
+            [0.0, -32.0, 0.0], [1.0, -34.0, 0.0], [0.0, -31.0, 1.0],
+            [3.0, -62.0, 0.0], [4.0, -64.0, 0.0], [3.0, -61.0, 1.0],
+            [5.0, -129.0, 0.0], [6.0, -131.0, 0.0], [5.0, -128.0, 1.0],
         ], dtype=np.float64)
         f = np.array([[0, 1, 2], [3, 4, 5], [6, 7, 8]], dtype=np.int64)
-        is_arm = np.array([True, False, False])
-        vo, fo, mo = gb._split_material_boundaries(v, f, is_arm, -33.0, -63.0, -129.5)
-
+        vo, fo, mo = legacy_body._split_material_boundaries(
+            v, f, np.array([True, False, False]), -33.0, -63.0, -129.5
+        )
         self.assertTrue(set(np.unique(mo).tolist()).issuperset({
-            gb.MAT_SKIN, gb.MAT_SHIRT, gb.MAT_PANTS, gb.MAT_SHOES
+            legacy_body.MAT_SKIN, legacy_body.MAT_SHIRT,
+            legacy_body.MAT_PANTS, legacy_body.MAT_SHOES
         }))
         edge_materials = {}
         for face, material in zip(fo, mo):
             for a, b in ((face[0], face[1]), (face[1], face[2]), (face[2], face[0])):
                 key = tuple(sorted((int(a), int(b))))
                 edge_materials.setdefault(key, set()).add(int(material))
-        planes = (-33.0, -63.0, -129.5)
         crossing = [edge for edge, mats in edge_materials.items() if len(mats) > 1]
         self.assertGreaterEqual(len(crossing), 3)
         for edge in crossing:
             ys = vo[np.asarray(edge), 1]
-            self.assertTrue(any(np.allclose(ys, plane, atol=1e-6) for plane in planes), ys)
+            self.assertTrue(any(np.allclose(ys, plane, atol=1e-6)
+                                for plane in (-33.0, -63.0, -129.5)), ys)
 
     def test_hairline_is_continuous_and_hair_is_low_poly(self):
         theta = np.linspace(0.0, 2.0 * np.pi, 257, endpoint=False)
