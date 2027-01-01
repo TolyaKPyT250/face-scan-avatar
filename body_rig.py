@@ -143,7 +143,7 @@ def _digit_regions(points, params=None):
         if not np.any(side_mask):
             continue
         wrist = cs.limb_joints(p, side)["wrist"]
-        hand = cs.hand_layout(wrist, side)
+        hand = cs.hand_layout(wrist, side, joints["elbow"])
         for digit in hand["fingers"]:
             d0, _ = _point_segment_distance(points, digit["base"], digit["middle"])
             d1, _ = _point_segment_distance(points, digit["middle"], digit["tip"])
