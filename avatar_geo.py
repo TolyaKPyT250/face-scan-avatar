@@ -276,7 +276,7 @@ def build_tongue(cx=0.0, cy=-4.98, cz=3.95, rx=1.55, ry=0.55, rz=1.6):
 
 # ------------------------------------------------------------------ волосы
 def hairline_y(theta):
-    """Гладкая периодическая Catmull–Rom линия роста волос."""
+    """Периодическая Catmull–Rom линия роста: лоб, виски, бакенбарды, затылок."""
     anchors = np.array([
         [0.0, 6.0],
         [np.pi / 3.0, 4.0],
@@ -287,11 +287,10 @@ def hairline_y(theta):
         [3.0 * np.pi / 2.0, 0.8],
         [5.0 * np.pi / 3.0, 4.0],
     ], dtype=np.float64)
-    ax = anchors[:, 0]
-    ay = anchors[:, 1]
-    t = np.mod(np.asarray(theta, dtype=np.float64), 2.0 * np.pi)
-    flat = t.reshape(-1)
-    out = np.empty_like(flat)
+    ax, ay = anchors[:, 0], anchors[:, 1]
+    values = np.mod(np.asarray(theta, dtype=np.float64), 2.0 * np.pi)
+    flat = values.reshape(-1)
+    output = np.empty_like(flat)
     n = len(ax)
     for k, value in enumerate(flat):
         i = int(np.searchsorted(ax, value, side="right") - 1)
@@ -300,137 +299,250 @@ def hairline_y(theta):
         j = (i + 1) % n
         t0 = ax[i]
         t1 = ax[j] if j > i else ax[j] + 2.0 * np.pi
-        value_local = value if value >= t0 else value + 2.0 * np.pi
-        u = (value_local - t0) / max(t1 - t0, 1e-12)
-        p0 = ay[(i - 1) % n]
-        p1 = ay[i]
-        p2 = ay[j]
-        p3 = ay[(j + 1) % n]
-        out[k] = 0.5 * (
+        local_value = value if value >= t0 else value + 2.0 * np.pi
+        u = (local_value - t0) / max(t1 - t0, 1e-12)
+        p0, p1 = ay[(i - 1) % n], ay[i]
+        p2, p3 = ay[j], ay[(j + 1) % n]
+        output[k] = 0.5 * (
             2.0 * p1
             + (-p0 + p2) * u
             + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * u * u
             + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * u * u * u
         )
-    result = out.reshape(t.shape)
+    result = output.reshape(values.shape)
     return float(result) if result.ndim == 0 else result
 
-def build_hair(cx=0.0, cy=0.9, cz=-2.6, rx=8.15, ry=8.4, rz=8.0,
-               y_front=6.0, y_side=0.8, y_back=-6.0, n_az=40, n_phi=7,
-               thickness=0.5, strand_count=12):
-    """Low-poly hair cap with a smooth hairline, visible rim thickness and angular locks."""
-    # Keep optional legacy controls while using a continuous periodic spline.
-    if (y_front, y_side, y_back) != (6.0, 0.8, -6.0):
-        # Blend the caller's controls into the spline's three principal anchors.
-        delta_front = float(y_front) - 6.0
-        delta_side = float(y_side) - 0.8
-        delta_back = float(y_back) + 6.0
 
-        def y_bottom(th):
-            base = hairline_y(th)
-            c = np.cos(th)
-            return base + delta_side * np.abs(np.sin(th)) ** 4 + delta_front * np.maximum(c, 0.0) ** 4 + delta_back * np.maximum(-c, 0.0) ** 4
-    else:
-        y_bottom = hairline_y
+def _prepare_ray_surface(head_front, head_back=None):
+    """Precompute triangle data for ray projection against FaceSkin + SkullBack."""
+    meshes = [head_front]
+    if head_back is not None:
+        meshes.append(head_back)
+    triangles = []
+    for vertices, faces in meshes:
+        vertices = np.asarray(vertices, dtype=np.float64)
+        faces = np.asarray(faces, dtype=np.int64)
+        if len(faces):
+            triangles.append(vertices[faces])
+    if not triangles:
+        raise ValueError("Hair construction requires a non-empty head surface")
+    tri = np.concatenate(triangles, axis=0)
+    a = tri[:, 0]
+    e1 = tri[:, 1] - tri[:, 0]
+    e2 = tri[:, 2] - tri[:, 0]
+    normals = np.cross(e1, e2)
+    normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-12)
+    return a, e1, e2, normals
 
-    verts = [np.array([cx, cy + ry, cz], np.float64)]
-    boundary = []
-    phis = []
-    for j in range(n_az):
-        th = 2.0 * np.pi * j / n_az
-        yb = float(y_bottom(th))
-        phi_max = np.arccos(np.clip((yb - cy) / ry, -1.0, 1.0))
-        phis.append(phi_max)
-    phis = np.asarray(phis, dtype=np.float64)
 
-    for i in range(1, n_phi + 1):
-        t = i / n_phi
-        for j in range(n_az):
-            th = 2.0 * np.pi * j / n_az
-            phi = phis[j] * t
-            sn, cs = np.sin(phi), np.cos(phi)
-            point = np.array([
-                cx + rx * sn * np.sin(th),
-                cy + ry * cs,
-                cz + rz * sn * np.cos(th),
+def _raycast_head(origin, direction, ray_data):
+    """Nearest positive ray/triangle intersection and outward triangle normal."""
+    origin = np.asarray(origin, dtype=np.float64)
+    direction = np.asarray(direction, dtype=np.float64).copy()
+    direction /= max(float(np.linalg.norm(direction)), 1e-12)
+    a, e1, e2, normals = ray_data
+
+    pvec = np.cross(np.broadcast_to(direction, e2.shape), e2)
+    det = np.einsum("ij,ij->i", e1, pvec)
+    valid = np.abs(det) > 1e-10
+    inv_det = np.zeros_like(det)
+    inv_det[valid] = 1.0 / det[valid]
+    tvec = origin[None, :] - a
+    u = np.einsum("ij,ij->i", tvec, pvec) * inv_det
+    qvec = np.cross(tvec, e1)
+    v = np.einsum("ij,ij->i", np.broadcast_to(direction, e1.shape), qvec) * inv_det
+    distance = np.einsum("ij,ij->i", e2, qvec) * inv_det
+    valid &= (u >= -1e-8) & (v >= -1e-8) & (u + v <= 1.0 + 1e-8) & (distance > 1e-7)
+    if not np.any(valid):
+        return None
+    masked_distance = np.where(valid, distance, np.inf)
+    index = int(np.argmin(masked_distance))
+    t = float(masked_distance[index])
+    normal = normals[index].copy()
+    if float(np.dot(normal, direction)) < 0.0:
+        normal *= -1.0
+    return origin + direction * t, normal, t
+
+
+def _hairline_surface_point(theta, target_y, origin, ray_data):
+    """Project a hairline sample to the real head surface along its azimuth."""
+    lo, hi = 0.002, 2.85
+    best = None
+    best_error = np.inf
+    for _ in range(24):
+        phi = 0.5 * (lo + hi)
+        direction = np.array([
+            np.sin(phi) * np.sin(theta),
+            np.cos(phi),
+            np.sin(phi) * np.cos(theta),
+        ], dtype=np.float64)
+        hit = _raycast_head(origin, direction, ray_data)
+        if hit is None:
+            phi = min(hi, phi + 0.02)
+            direction = np.array([
+                np.sin(phi) * np.sin(theta), np.cos(phi), np.sin(phi) * np.cos(theta)
             ], dtype=np.float64)
-            verts.append(point)
-            if i == n_phi:
-                boundary.append(point)
+            hit = _raycast_head(origin, direction, ray_data)
+        if hit is None:
+            continue
+        error = abs(float(hit[0][1]) - float(target_y))
+        if error < best_error:
+            best, best_error = (hit, phi), error
+        if float(hit[0][1]) > float(target_y):
+            lo = phi
+        else:
+            hi = phi
+    if best is None:
+        raise RuntimeError("Could not project hairline onto the supplied head mesh")
+    hit, phi = best
+    if best_error > 1.25:
+        raise RuntimeError("Hairline target is outside the head surface (Y error %.2f cm)" % best_error)
+    return hit[0], hit[1], float(phi)
 
-    V = np.asarray(verts, dtype=np.float64)
-    F = []
+
+def build_hair(head_front=None, head_back=None, center=(0.0, -0.6, 0.6),
+               n_az=40, n_rings=6, shell_offset=0.65, rim_offset=0.28,
+               strand_count=8):
+    """Build a scalp shell offset from the actual head surface, not an intersecting ellipsoid.
+
+    head_front/head_back are (vertices, triangles) tuples. If omitted, a closed
+    ellipsoid is created only for standalone previews and geometry tests.
+    """
+    if head_front is None:
+        test_v, test_f = ellipsoid(0.0, -0.6, 0.6, 7.8, 8.3, 8.2, n_az=40, n_lat=18)
+        head_front = (test_v, test_f)
+        head_back = None
+
+    origin = np.asarray(center, dtype=np.float64)
+    ray_data = _prepare_ray_surface(head_front, head_back)
+    thetas = np.arange(n_az, dtype=np.float64) * (2.0 * np.pi / n_az)
+    boundary_hits, boundary_phis = [], []
+    for theta in thetas:
+        hit, normal, phi = _hairline_surface_point(
+            float(theta), float(hairline_y(theta)), origin, ray_data
+        )
+        boundary_hits.append((hit, normal))
+        boundary_phis.append(phi)
+    boundary_phis = np.asarray(boundary_phis, dtype=np.float64)
+
+    top_hit = _raycast_head(origin, np.array([0.0, 1.0, 0.0]), ray_data)
+    if top_hit is None:
+        raise RuntimeError("Could not find the crown point on the head mesh")
+    vertices = [(top_hit[0] + top_hit[1] * shell_offset).tolist()]
+    rings = []
+    for ring_index in range(1, n_rings + 1):
+        t = ring_index / float(n_rings)
+        ring = []
+        for j, theta in enumerate(thetas):
+            if ring_index == n_rings:
+                hit, normal = boundary_hits[j]
+            else:
+                phi = boundary_phis[j] * t
+                direction = np.array([
+                    np.sin(phi) * np.sin(theta),
+                    np.cos(phi),
+                    np.sin(phi) * np.cos(theta),
+                ], dtype=np.float64)
+                result = _raycast_head(origin, direction, ray_data)
+                if result is None:
+                    raise RuntimeError("Hair shell ray missed the head surface at ring %d" % ring_index)
+                hit, normal = result[0], result[1]
+            ring.append(hit + normal * shell_offset)
+        ring = np.asarray(ring, dtype=np.float64)
+        rings.append(ring)
+        vertices.extend(ring.tolist())
+
+    faces = []
+    # Crown fan.
     for j in range(n_az):
         j2 = (j + 1) % n_az
-        F.append([0, 1 + j, 1 + j2])
-    for i in range(1, n_phi):
-        base, nxt = 1 + (i - 1) * n_az, 1 + i * n_az
+        tri = [0, 1 + j, 1 + j2]
+        p0, p1, p2 = (np.asarray(vertices[k]) for k in tri)
+        normal = np.cross(p1 - p0, p2 - p0)
+        if float(np.dot(normal, (p0 + p1 + p2) / 3.0 - origin)) < 0.0:
+            tri[1], tri[2] = tri[2], tri[1]
+        faces.append(tri)
+
+    # Faceted scalp panels.
+    for ring_index in range(n_rings - 1):
+        upper = 1 + ring_index * n_az
+        lower = upper + n_az
         for j in range(n_az):
             j2 = (j + 1) % n_az
-            F.append([base + j, nxt + j2, nxt + j])
-            F.append([base + j, base + j2, nxt + j2])
-    F = orient_faces_outward(V, np.asarray(F, np.int64), (cx, cy, cz))
+            for tri in ([upper + j, lower + j2, upper + j2],
+                        [upper + j, lower + j, lower + j2]):
+                p0, p1, p2 = (np.asarray(vertices[k]) for k in tri)
+                normal = np.cross(p1 - p0, p2 - p0)
+                if float(np.dot(normal, (p0 + p1 + p2) / 3.0 - origin)) < 0.0:
+                    tri[1], tri[2] = tri[2], tri[1]
+                faces.append(tri)
 
-    # Inner edge ring makes the cap visibly thick without adding a dense inner shell.
-    inner_start = len(V)
-    inner = []
-    for point in boundary:
-        normal = np.array([
-            (point[0] - cx) / max(rx * rx, 1e-9),
-            (point[1] - cy) / max(ry * ry, 1e-9),
-            (point[2] - cz) / max(rz * rz, 1e-9),
-        ])
-        normal /= max(float(np.linalg.norm(normal)), 1e-9)
-        inner.append(point - normal * float(thickness))
-    V = np.vstack([V, np.asarray(inner, dtype=np.float64)])
+    # Inner edge remains outside the head and forms a real lower rim.
+    inner_start = len(vertices)
+    for hit, normal in boundary_hits:
+        vertices.append((hit + normal * rim_offset).tolist())
+    outer_start = 1 + (n_rings - 1) * n_az
     for j in range(n_az):
         j2 = (j + 1) % n_az
-        outer_a = 1 + (n_phi - 1) * n_az + j
-        outer_b = 1 + (n_phi - 1) * n_az + j2
-        inner_a = inner_start + j
-        inner_b = inner_start + j2
-        F = np.vstack([F, [outer_a, inner_a, outer_b], [outer_b, inner_a, inner_b]])
+        oa, ob = outer_start + j, outer_start + j2
+        ia, ib = inner_start + j, inner_start + j2
+        faces.extend([[oa, ob, ia], [ob, ib, ia]])
 
-    # Angular forehead locks. Each is a small tapered wedge (front/back + side walls).
-    strand_vertices = []
-    strand_faces = []
-    count = max(0, int(strand_count))
-    for k in range(count):
-        u = (k + 0.5) / max(count, 1)
-        x0 = (u * 2.0 - 1.0) * min(5.5, rx * 0.72)
-        th = np.arcsin(np.clip(x0 / rx, -0.95, 0.95))
-        y0 = float(y_bottom(th)) - 0.08
-        phi0 = np.arccos(np.clip((y0 - cy) / ry, -1.0, 1.0))
-        z0 = cz + rz * np.sin(phi0) * np.cos(th)
-        width = 0.55 + 0.25 * (0.5 + 0.5 * np.cos(k * 1.7))
-        drift = 0.18 * np.sin(k * 2.13)
-        length = 1.0 + 0.65 * (0.5 + 0.5 * np.cos(k * 1.31))
-        y1 = max(3.9, y0 - length)
-        z1 = z0 + 0.75
-        # A low-poly wedge has a slightly raised center ridge and a dark back face.
-        points = [
-            [cx + x0 - width, y0, z0 + 0.12],
-            [cx + x0 + width, y0, z0 + 0.12],
-            [cx + x0 + drift + 0.10, y1, z1],
-            [cx + x0 + drift - 0.10, y1, z1],
-            [cx + x0 - width, y0, z0 - 0.22],
-            [cx + x0 + width, y0, z0 - 0.22],
-            [cx + x0 + drift + 0.10, y1, z1 - 0.28],
-            [cx + x0 + drift - 0.10, y1, z1 - 0.28],
+    # Angular forelocks are projected at both ends and lifted along local normals.
+    front_angles = np.linspace(-0.68, 0.68, max(2, int(strand_count)))
+    for k, angle in enumerate(front_angles):
+        theta = float(angle % (2.0 * np.pi))
+        j = int(round(theta * n_az / (2.0 * np.pi))) % n_az
+        base_point, base_normal = boundary_hits[j]
+        prev_point = rings[-1][(j - 1) % n_az]
+        next_point = rings[-1][(j + 1) % n_az]
+        width_axis = next_point - prev_point
+        width_axis /= max(float(np.linalg.norm(width_axis)), 1e-12)
+
+        base_y = float(hairline_y(theta))
+        tip_y = max(4.0, base_y - (0.95 + 0.25 * (0.5 + 0.5 * np.cos(k * 1.7))))
+        tip_hit, tip_normal, _ = _hairline_surface_point(theta, tip_y, origin, ray_data)
+        base = base_point + base_normal * 0.02
+        tip = tip_hit + tip_normal * shell_offset
+        half_width, tip_width = 0.48, 0.20
+        front_points = [
+            base - width_axis * half_width,
+            base + width_axis * half_width,
+            tip + width_axis * tip_width,
+            tip - width_axis * tip_width,
         ]
-        base = len(V) + len(strand_vertices)
-        strand_vertices.extend(points)
-        strand_faces.extend([
-            [base + 0, base + 1, base + 2], [base + 0, base + 2, base + 3],
-            [base + 5, base + 4, base + 7], [base + 5, base + 7, base + 6],
-            [base + 0, base + 4, base + 5], [base + 0, base + 5, base + 1],
-            [base + 1, base + 5, base + 6], [base + 1, base + 6, base + 2],
-            [base + 2, base + 6, base + 7], [base + 2, base + 7, base + 3],
-            [base + 3, base + 7, base + 4], [base + 3, base + 4, base + 0],
+        back_points = [
+            front_points[0] - base_normal * 0.28,
+            front_points[1] - base_normal * 0.28,
+            front_points[2] - tip_normal * 0.28,
+            front_points[3] - tip_normal * 0.28,
+        ]
+        start = len(vertices)
+        vertices.extend([point.tolist() for point in front_points + back_points])
+        faces.extend([
+            [start + 0, start + 1, start + 2], [start + 0, start + 2, start + 3],
+            [start + 5, start + 4, start + 7], [start + 5, start + 7, start + 6],
+            [start + 0, start + 4, start + 5], [start + 0, start + 5, start + 1],
+            [start + 1, start + 5, start + 6], [start + 1, start + 6, start + 2],
+            [start + 2, start + 6, start + 7], [start + 2, start + 7, start + 3],
+            [start + 3, start + 7, start + 4], [start + 3, start + 4, start + 0],
         ])
 
-    if strand_vertices:
-        V = np.vstack([V, np.asarray(strand_vertices, dtype=np.float64)])
-        F = np.vstack([F, np.asarray(strand_faces, dtype=np.int64)])
+    return np.asarray(vertices, dtype=np.float64), np.asarray(faces, dtype=np.int64)
 
-    return V, np.asarray(F, dtype=np.int64)
+
+def hair_surface_clearance(vertices, head_front, head_back=None, center=(0.0, -0.6, 0.6)):
+    """Radial clearance of hair vertices from the supplied head surface, in cm."""
+    origin = np.asarray(center, dtype=np.float64)
+    ray_data = _prepare_ray_surface(head_front, head_back)
+    points = np.asarray(vertices, dtype=np.float64)
+    clearance = np.full(len(points), np.nan, dtype=np.float64)
+    for i, point in enumerate(points):
+        direction = point - origin
+        distance = float(np.linalg.norm(direction))
+        if distance <= 1e-10:
+            continue
+        hit = _raycast_head(origin, direction / distance, ray_data)
+        if hit is not None:
+            clearance[i] = distance - hit[2]
+    return clearance
