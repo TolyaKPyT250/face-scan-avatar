@@ -18,6 +18,60 @@ def smoothstep(a, b, x):
     return t * t * (3.0 - 2.0 * t)
 
 
+def srgb_to_linear(color):
+    """Convert normalized sRGB RGB values to linear-light values for glTF factors."""
+    value = np.asarray(color, dtype=np.float64)
+    if np.any(value < 0.0) or np.any(value > 1.0):
+        raise ValueError("sRGB values must be normalized to [0, 1]")
+    return np.where(
+        value <= 0.04045,
+        value / 12.92,
+        ((value + 0.055) / 1.055) ** 2.4,
+    )
+
+
+def sample_cheek_skin_color(vertices, uv, texture_rgb):
+    """Robust sRGB cheek/temple median sampled from FaceSkin geometry and UVs.
+
+    texture_rgb must be an RGB uint8/float array in sRGB space. The geometric
+    mask deliberately ignores the outer face rim, mouth, nose and central shadow.
+    """
+    points = np.asarray(vertices, dtype=np.float64)
+    coords = np.asarray(uv, dtype=np.float64)
+    texture = np.asarray(texture_rgb)
+    if points.ndim != 2 or points.shape[1] != 3 or coords.shape != (len(points), 2):
+        raise ValueError("Expected vertices (N,3) and matching UVs (N,2)")
+    if texture.ndim != 3 or texture.shape[2] != 3 or texture.size == 0:
+        raise ValueError("Expected a non-empty RGB texture")
+    if np.issubdtype(texture.dtype, np.integer):
+        texture = texture.astype(np.float64) / np.iinfo(texture.dtype).max
+    else:
+        texture = texture.astype(np.float64)
+    mask = (
+        (np.abs(points[:, 0]) >= 2.5)
+        & (np.abs(points[:, 0]) <= 7.0)
+        & (points[:, 1] >= -5.0)
+        & (points[:, 1] <= 4.0)
+        & (points[:, 2] > 1.0)
+    )
+    if int(mask.sum()) < 16:
+        mask = (
+            (np.abs(points[:, 0]) >= 2.0)
+            & (np.abs(points[:, 0]) <= 7.5)
+            & (points[:, 1] >= -6.0)
+            & (points[:, 1] <= 4.5)
+            & (points[:, 2] > 0.5)
+        )
+    if int(mask.sum()) < 8:
+        raise ValueError("Not enough cheek/temple vertices to sample skin tone")
+    tex_h, tex_w = texture.shape[:2]
+    selected_uv = coords[mask]
+    px = np.clip(np.rint(selected_uv[:, 0] * (tex_w - 1)).astype(np.int64), 0, tex_w - 1)
+    py = np.clip(np.rint((1.0 - selected_uv[:, 1]) * (tex_h - 1)).astype(np.int64), 0, tex_h - 1)
+    samples = texture[py, px]
+    return np.clip(np.median(samples, axis=0), 0.0, 1.0)
+
+
 def boundary_loops(tris):
     tris = np.asarray(tris, np.int64)
     E = np.vstack([tris[:, [0, 1]], tris[:, [1, 2]], tris[:, [2, 0]]])
@@ -442,13 +496,13 @@ def hairline_y(theta):
     """Периодическая Catmull–Rom линия роста: лоб, виски, бакенбарды, затылок."""
     anchors = np.array([
         [0.0, 6.0],
-        [np.pi / 3.0, 4.0],
+        [np.pi / 3.0, 4.25],
         [np.pi / 2.0, 3.25],
         [2.0 * np.pi / 3.0, -2.5],
         [np.pi, -6.0],
         [4.0 * np.pi / 3.0, -2.5],
         [3.0 * np.pi / 2.0, 3.25],
-        [5.0 * np.pi / 3.0, 4.0],
+        [5.0 * np.pi / 3.0, 4.25],
     ], dtype=np.float64)
     ax, ay = anchors[:, 0], anchors[:, 1]
     values = np.mod(np.asarray(theta, dtype=np.float64), 2.0 * np.pi)
@@ -670,6 +724,44 @@ def build_hair(head_front=None, head_back=None, center=(0.0, -0.6, 0.6),
         base = base_point + base_normal * 0.45
         tip = tip_hit + tip_normal * 0.82
         half_width, tip_width = 0.66, 0.34
+        front_points = [
+            base - width_axis * half_width,
+            base + width_axis * half_width,
+            tip + width_axis * tip_width,
+            tip - width_axis * tip_width,
+        ]
+        back_points = [
+            front_points[0] - base_normal * 0.18,
+            front_points[1] - base_normal * 0.18,
+            front_points[2] - tip_normal * 0.18,
+            front_points[3] - tip_normal * 0.18,
+        ]
+        start = len(vertices)
+        vertices.extend([point.tolist() for point in front_points + back_points])
+        faces.extend([
+            [start + 0, start + 1, start + 2], [start + 0, start + 2, start + 3],
+            [start + 5, start + 4, start + 7], [start + 5, start + 7, start + 6],
+            [start + 0, start + 4, start + 5], [start + 0, start + 5, start + 1],
+            [start + 1, start + 5, start + 6], [start + 1, start + 6, start + 2],
+            [start + 2, start + 6, start + 7], [start + 2, start + 7, start + 3],
+            [start + 3, start + 7, start + 4], [start + 3, start + 4, start + 0],
+        ])
+
+    # Short temple locks frame the front of each ear. They descend only to
+    # y≈1.7 cm and remain in front of the auricle rather than covering it.
+    for theta in (1.02, 2.0 * np.pi - 1.02):
+        j = int(round(theta * n_az / (2.0 * np.pi))) % n_az
+        base_point, base_normal = boundary_hits[j]
+        prev_point = rings[-1][(j - 1) % n_az]
+        next_point = rings[-1][(j + 1) % n_az]
+        width_axis = next_point - prev_point
+        width_axis /= max(float(np.linalg.norm(width_axis)), 1e-12)
+        tip_hit, tip_normal, _ = _hairline_surface_point(
+            theta, 1.72, origin, ray_data
+        )
+        base = base_point + base_normal * 0.45
+        tip = tip_hit + tip_normal * 0.82
+        half_width, tip_width = 0.42, 0.22
         front_points = [
             base - width_axis * half_width,
             base + width_axis * half_width,
