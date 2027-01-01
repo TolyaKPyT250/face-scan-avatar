@@ -186,11 +186,10 @@ class BodyMeshTests(unittest.TestCase):
             self.assertGreaterEqual(float(crx - nrx), 0.35)
             self.assertGreaterEqual(float(crz - nrz - abs(ccz - ncz)), 0.30)
 
-    def test_low_poly_ears_follow_face_width_and_include_concha(self):
+    def test_low_poly_ears_are_mirrored_and_have_recessed_conchae(self):
         head_v, head_f = ag.ellipsoid(
             0.0, -0.6, 0.6, 7.8, 8.3, 8.2, n_az=40, n_lat=18
         )
-        # Use the front hemisphere as a deterministic open facial scan fixture.
         front_mask = head_v[head_f][:, :, 2].mean(axis=1) >= 0.6
         front_f = head_f[front_mask]
         loops = ag.boundary_loops(front_f)
@@ -203,9 +202,34 @@ class BodyMeshTests(unittest.TestCase):
         self.assertLess(int(ears_f.max()), len(ears_v))
         self.assertEqual(len(ears_m), len(ears_f))
         self.assertEqual(set(np.unique(ears_m).tolist()), {3, 10})
-        self.assertGreater(float(ears_v[:, 0].max()), float(head_v[:, 0].max()) + 0.5)
-        self.assertLess(float(ears_v[:, 0].min()), float(head_v[:, 0].min()) - 0.5)
-        self.assertLess(len(ears_f), 500)
+
+        ear_skin = ears_f[ears_m == 3]
+        skin_centres_x = ears_v[ear_skin].mean(axis=1)[:, 0]
+        self.assertEqual(int(np.count_nonzero(skin_centres_x > 0.0)), 130)
+        self.assertEqual(int(np.count_nonzero(skin_centres_x < 0.0)), 130)
+
+        used = np.unique(ears_f.reshape(-1))
+        self.assertEqual(len(used), len(ears_v), "ear mesh contains unused vertices")
+        positive = ears_v[ears_v[:, 0] > 0.0]
+        negative = ears_v[ears_v[:, 0] < 0.0]
+        self.assertLessEqual(abs(float(positive[:, 0].min() + negative[:, 0].max())), 0.02)
+        self.assertLessEqual(abs(float(positive[:, 0].max() + negative[:, 0].min())), 0.02)
+        np.testing.assert_allclose(
+            [positive[:, 1].min(), positive[:, 1].max(), positive[:, 2].min(), positive[:, 2].max()],
+            [negative[:, 1].min(), negative[:, 1].max(), negative[:, 2].min(), negative[:, 2].max()],
+            atol=0.02, rtol=0.0
+        )
+
+        concha = ears_f[ears_m == 10]
+        concha_centres_x = ears_v[concha].mean(axis=1)[:, 0]
+        concha_positive = ears_v[np.unique(concha[concha_centres_x > 0.0])]
+        concha_negative = ears_v[np.unique(concha[concha_centres_x < 0.0])]
+        skin_positive = ears_v[ears_v[:, 0] > 0.0, 0]
+        skin_negative = ears_v[ears_v[:, 0] < 0.0, 0]
+        self.assertLess(float(concha_positive[:, 0].max()), float(skin_positive.max()) - 0.20)
+        self.assertGreater(float(concha_negative[:, 0].min()), float(skin_negative.min()) + 0.20)
+        self.assertLess(len(ears_f), 600)
+
 
     def test_neck_has_a_closed_base_for_head_only_exports(self):
         rings = [
@@ -223,13 +247,35 @@ class BodyMeshTests(unittest.TestCase):
         cap_center = neck_v[-1]
         np.testing.assert_allclose(cap_center, neck_v[-1 - sides:-1].mean(axis=0), atol=1e-8)
 
+    def test_neck_tapers_and_has_subtle_underjaw_ao(self):
+        rings = [
+            (-3.0, -1.3, 5.00, 4.70),
+            (-6.2, -1.15, 4.92, 4.58),
+            (-9.8, -0.85, 4.86, 4.52),
+            (-13.0, -0.4, 4.82, 4.48),
+        ]
+        neck_v, neck_f, _ = ag.build_neck(rings, sides=16, cap_bottom=True)
+        colors = ag.neck_ao_colors(neck_v, rings, strength=0.16, center_y=-4.25, sigma=1.05)
+        self.assertEqual(colors.shape, (len(neck_v), 4))
+        self.assertTrue(np.all(np.isfinite(colors)))
+        self.assertTrue(np.all(colors[:, :3] >= 0.78))
+        self.assertTrue(np.all(colors[:, :3] <= 1.0))
+        self.assertLess(float(neck_v[-17:-1, 0].max()), 4.83)
+
+        ring_slice = neck_v[16:32]
+        ring_colors = colors[16:32, 0]
+        front_index = int(np.argmax(ring_slice[:, 2]))
+        side_index = int(np.argmax(np.abs(ring_slice[:, 0])))
+        self.assertLess(float(ring_colors[front_index]), float(ring_colors[side_index]))
+        self.assertAlmostEqual(float(colors[-1, 0]), 1.0, delta=1e-6)
+
     def test_hairline_is_continuous_and_hair_is_low_poly(self):
         theta = np.linspace(0.0, 2.0 * np.pi, 257, endpoint=False)
         line = ag.hairline_y(theta)
         self.assertTrue(np.all(np.isfinite(line)))
         self.assertLess(float(np.max(np.abs(np.diff(line)))), 0.5)
         self.assertAlmostEqual(ag.hairline_y(0.0), 6.0, delta=0.05)
-        self.assertAlmostEqual(ag.hairline_y(np.pi / 2.0), 2.2, delta=0.1)
+        self.assertAlmostEqual(ag.hairline_y(np.pi / 2.0), 3.25, delta=0.1)
         self.assertAlmostEqual(ag.hairline_y(np.pi), -6.0, delta=0.1)
 
         head_v, head_f = ag.ellipsoid(
@@ -241,11 +287,15 @@ class BodyMeshTests(unittest.TestCase):
         self.assertTrue(np.all(hair_f >= 0))
         self.assertLess(int(hair_f.max()), len(hair_v))
         self.assertGreaterEqual(len(hair_f), 300)
-        self.assertLessEqual(len(hair_f), 500)
+        self.assertLessEqual(len(hair_f), 450)
 
         clearance = ag.hair_surface_clearance(hair_v, head_front=head)
         self.assertTrue(np.all(np.isfinite(clearance)))
         self.assertGreaterEqual(float(clearance.min()), 0.20, (int(np.argmin(clearance)), hair_v[int(np.argmin(clearance))].tolist(), float(clearance.min())))
+        sideburns = hair_v[-16:]
+        self.assertLess(float(sideburns[:, 1].min()), 1.90)
+        self.assertGreater(float(sideburns[:, 0].max()), 0.0)
+        self.assertLess(float(sideburns[:, 0].min()), 0.0)
 
 
 if __name__ == "__main__":
