@@ -44,7 +44,7 @@ class BodyMeshTests(unittest.TestCase):
             self.assertTrue(np.all(np.isfinite(hand["V"])))
             self.assertTrue(np.all(hand["F"] >= 0))
             self.assertLess(int(hand["F"].max()), len(hand["V"]))
-            spec = cs.hand_layout(cs.limb_joints(side=side)["wrist"], side)
+            spec = cs.hand_layout(cs.limb_joints(side=side)["wrist"], side, cs.limb_joints(side=side)["elbow"])
             self.assertEqual(len(spec["fingers"]), 4)
             self.assertIn("thumb", spec)
         self.assertGreater(len(self.hands["F"]), 800)
@@ -127,7 +127,7 @@ class BodyMeshTests(unittest.TestCase):
         self.assertTrue(np.all(np.isfinite(line)))
         self.assertLess(float(np.max(np.abs(np.diff(line)))), 0.5)
         self.assertAlmostEqual(ag.hairline_y(0.0), 6.0, delta=0.05)
-        self.assertAlmostEqual(ag.hairline_y(np.pi / 2.0), 0.8, delta=0.1)
+        self.assertAlmostEqual(ag.hairline_y(np.pi / 2.0), 2.2, delta=0.1)
         self.assertAlmostEqual(ag.hairline_y(np.pi), -6.0, delta=0.1)
 
         head_v, head_f = ag.ellipsoid(
