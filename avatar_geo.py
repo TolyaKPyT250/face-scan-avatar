@@ -502,9 +502,11 @@ def build_hair(head_front=None, head_back=None, center=(0.0, -0.6, 0.6),
         base_y = float(hairline_y(theta))
         tip_y = max(4.0, base_y - (0.95 + 0.25 * (0.5 + 0.5 * np.cos(k * 1.7))))
         tip_hit, tip_normal, _ = _hairline_surface_point(theta, tip_y, origin, ray_data)
-        base = base_point + base_normal * 0.02
-        tip = tip_hit + tip_normal * shell_offset
-        half_width, tip_width = 0.48, 0.20
+        # Lift the fringe farther than the cap: lateral corners span a curved
+        # surface, so a small extra normal offset prevents them cutting into the brow.
+        base = base_point + base_normal * 0.45
+        tip = tip_hit + tip_normal * 0.82
+        half_width, tip_width = 0.34, 0.16
         front_points = [
             base - width_axis * half_width,
             base + width_axis * half_width,
@@ -512,10 +514,10 @@ def build_hair(head_front=None, head_back=None, center=(0.0, -0.6, 0.6),
             tip - width_axis * tip_width,
         ]
         back_points = [
-            front_points[0] - base_normal * 0.28,
-            front_points[1] - base_normal * 0.28,
-            front_points[2] - tip_normal * 0.28,
-            front_points[3] - tip_normal * 0.28,
+            front_points[0] - base_normal * 0.15,
+            front_points[1] - base_normal * 0.15,
+            front_points[2] - tip_normal * 0.15,
+            front_points[3] - tip_normal * 0.15,
         ]
         start = len(vertices)
         vertices.extend([point.tolist() for point in front_points + back_points])
